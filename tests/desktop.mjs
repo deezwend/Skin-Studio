@@ -1,3 +1,4 @@
+import pkg from "../package.json" with { type: "json" };
 import { execFileSync } from "node:child_process";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -7,20 +8,27 @@ import assert from "node:assert/strict";
 mkdirSync("test-output", { recursive: true });
 const dir = mkdtempSync(resolve("test-output/installed-"));
 const profile = mkdtempSync(resolve("test-output/agent-profile-"));
+const data = join(dir, "studio-data");
 const run = (exe, args) =>
   execFileSync(exe, args, {
     windowsHide: true,
     timeout: 60000,
-    env: { ...process.env, SKIN_STUDIO_PROFILE: profile },
+    env: {
+      ...process.env,
+      SKIN_STUDIO_PROFILE: profile,
+      SKIN_STUDIO_DATA: data,
+    },
   });
-run(resolve("release/Skin-Studio-0.3.0-Setup.exe"), [
-  "/VERYSILENT",
-  "/SUPPRESSMSGBOXES",
-  "/NORESTART",
-  "/PORTABLE=1",
-  "/TASKS=codex,antigravity",
-  "/DIR=" + dir,
-]);
+const install = () =>
+  run(resolve(`release/Skin-Studio-${pkg.version}-Setup.exe`), [
+    "/VERYSILENT",
+    "/SUPPRESSMSGBOXES",
+    "/NORESTART",
+    "/PORTABLE=1",
+    "/TASKS=codex,antigravity",
+    "/DIR=" + dir,
+  ]);
+install();
 assert.equal(existsSync(join(dir, "unins000.exe")), false);
 for (const f of [
   "Skin Studio.exe",
@@ -46,7 +54,7 @@ const cmd = (...args) =>
     ]).toString(),
   );
 assert.equal(cmd("status", "codex").state, "configured");
-assert.equal(cmd("test", "antigravity").tools, 13);
+assert.equal(cmd("test", "antigravity").tools, 17);
 assert.equal(cmd("status", "claude").state, "missing");
 assert.equal(
   JSON.parse(
@@ -56,7 +64,7 @@ assert.equal(
       "cursor",
     ]).toString(),
   ).tools,
-  13,
+  17,
 );
 assert.equal(cmd("remove", "cursor").state, "missing");
 assert.equal(cmd("remove", "codex").state, "missing");
@@ -68,9 +76,11 @@ try {
     new StdioClientTransport({
       command: join(dir, "node.exe"),
       args: [join(dir, "src/mcp.mjs")],
+      env: { SKIN_STUDIO_DATA: data },
     }),
   );
-  assert.equal((await client.listTools()).tools.length, 13);
+  assert.equal(client.getServerVersion().version, pkg.version);
+  assert.equal((await client.listTools()).tools.length, 17);
   const list = await client.callTool({ name: "list_projects", arguments: {} });
   assert.equal(JSON.parse(list.content[0].text).projects[0].name, "Mor Gece");
   const result = await client.callTool({
@@ -96,3 +106,52 @@ try {
 } finally {
   await client.close();
 }
+
+// Reinstall over an existing, non-empty project and preserve the registration.
+install();
+assert.equal(cmd("test", "codex").version, pkg.version);
+const check = new Client({ name: "reinstall", version: pkg.version });
+try {
+  await check.connect(
+    new StdioClientTransport({
+      command: join(dir, "node.exe"),
+      args: [join(dir, "src/mcp.mjs")],
+      env: { SKIN_STUDIO_DATA: data },
+    }),
+  );
+  const response = await check.callTool({
+    name: "list_projects",
+    arguments: {},
+  });
+  const result = JSON.parse(response.content[0].text);
+  assert.equal(result.projects.length, 1);
+  assert.equal(result.projects[0].revision, 2);
+  assert.equal(result.imports, join(data, "imports"));
+} finally {
+  await check.close();
+}
+const credential = (action, input = "") =>
+  execFileSync(join(dir, "Skin Studio.exe"), ["--credential", action], {
+    input,
+    encoding: "utf8",
+    windowsHide: true,
+    timeout: 5000,
+    env: { ...process.env, SKIN_STUDIO_PROFILE: profile },
+  });
+try {
+  credential("write", "isolated-dummy");
+  assert.equal(credential("status"), "1");
+  assert.equal(credential("read"), "isolated-dummy");
+} finally {
+  credential("forget");
+}
+assert.equal(credential("status"), "");
+console.log("Reinstall, data and isolated Windows credentials OK");
+run("pwsh.exe", [
+  "-NoProfile",
+  "-NonInteractive",
+  "-File",
+  resolve("tests/lifecycle.ps1"),
+  dir,
+]);
+console.log("Single instance, service restart and clean shutdown OK");

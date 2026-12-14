@@ -1,3 +1,4 @@
+import pkg from "../package.json" with { type: "json" };
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
@@ -52,7 +53,7 @@ const SERVER_INSTRUCTIONS = [
 ].join("\n");
 
 const server = new McpServer(
-  { name: "skin-studio", version: "0.5.0" },
+  { name: "skin-studio", version: pkg.version },
   { instructions: SERVER_INSTRUCTIONS },
 );
 
@@ -292,25 +293,7 @@ server.registerTool(
     },
   },
   async (a) => {
-    let projectId = a.id;
-    let rev = a.revision;
-    if (projectId === undefined) {
-      if (!a.create)
-        throw Error("Var olan proje için id veya yeni proje için create gerekli");
-      const created = db.create(
-        a.create.name,
-        a.create.model,
-        preset(a.create.model, (a.create.template ?? "blank") === "blank"),
-      );
-      projectId = created.id;
-      rev = created.revision;
-    }
-    db.update(projectId, rev, {
-      action: "batch",
-      steps: a.steps,
-      quantizeOuterAlpha: a.quantizeOuterAlpha,
-    });
-    const { pixels, pos, stack, ...info } = db.get(projectId);
+    const { pixels, pos, stack, ...info } = db.compose(a);
     const meta = {
       ...info,
       ...inspect(info.model, pixels),

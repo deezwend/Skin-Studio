@@ -34,4 +34,4 @@ Stüdyo, istemcinin açıldığını ya da yetki verdiğini uzaktan tespit etmez
 - Antigravity için ~/.gemini/config/mcp_config.json
 - Cursor için ~/.cursor/mcp.json
 
-Yardımcı yalnızca kendi skin-studio kaydını yazar. Bağlantı kaldırıldığında boş yapılandırma dosyası kalabilir. Projeler studio-data içinde saklanır. İstemciye göre bu araçlar yerel tasarımları okuyabilir ve değiştirebilir. Yalnızca güvendiğin ajanları bağla.
+Yardımcı yalnızca kendi skin-studio kaydını yazar. Bağlantı kaldırıldığında boş yapılandırma dosyası kalabilir. Projeler varsayılan olarak tüm bağlantılar için `%USERPROFILE%\AppData\Local\Skin Studio\studio-data` içinde saklanır. Kullanıcı kaydıyla aynı adlı proje yapılandırması da varsa `list_projects` çıktısındaki imports klasörünü doğrula. Özel `SKIN_STUDIO_DATA` yolu testler içindir. Güncellemeden sonra yeni süreçler aynı kurulum yolundaki MCP sürümünü kullanır. Açık ajan oturumlarını yenile. İstemciye göre bu araçlar yerel tasarımları okuyabilir ve değiştirebilir. Yalnızca güvendiğin ajanları bağla.

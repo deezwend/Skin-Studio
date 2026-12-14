@@ -19,6 +19,9 @@
     note = "",
     failure = false,
     working = false;
+  let data = "",
+    version = "",
+    script = "";
   let docs: Agent | undefined;
   const marks = { codex: ">_", claude: "✳", antigravity: "A", cursor: "C" };
   const guide = {
@@ -28,8 +31,7 @@
       "Claude Code'u kurup çalıştır. Sohbette /mcp ile sunucuları kontrol et.",
     antigravity:
       "Antigravity'yi aç. Customizations -> Installed -> MCP Servers bölümüne bak.",
-    cursor:
-      "Cursor'ı aç. Cursor Settings içinde MCP sunucularını kontrol et.",
+    cursor: "Cursor'ı aç. Cursor Settings içinde MCP sunucularını kontrol et.",
   };
   const urls = {
     codex: "https://developers.openai.com/codex/",
@@ -55,6 +57,9 @@
     const result = await api({ cmd: "agents" });
     rows = result.agents;
     json = result.json;
+    data = result.data;
+    version = result.version;
+    script = result.script;
   }
   async function run(agent?: Agent, action: Action = "status") {
     if (working) return;
@@ -117,7 +122,12 @@
     >
   </div>
   <p class="intro">
-    Bağlı ajanlar MCP araçlarıyla skin oluşturabilir ve düzenleyebilir.
+    Skin Studio v{version} · Kullanıcı kayıtları<br />
+    <span title={script} style="overflow-wrap:anywhere"
+      >Veri klasörü · {data}</span
+    ><br />
+    Test, yeni başlatılan MCP sürümünü ve araç sayısını gösterir. Açık oturumları
+    güncellemeden sonra yenile.
   </p>
   <div class="clients">
     {#each rows as r}

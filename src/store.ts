@@ -1,13 +1,16 @@
-import { DatabaseSync } from "node:sqlite";
-import {
-  mkdirSync,
-  readFileSync,
-  writeFileSync,
-  realpathSync,
-  statSync,
-} from "node:fs";
+import { render } from "./render.ts";
+import { db, atomic, snapshot } from "./database.ts";
+import { root, home } from "./paths.ts";
+export { root, home };
+export {
+  setting,
+  setSetting,
+  restore,
+  snapshot,
+  snapshots,
+} from "./database.ts";
+import { readFileSync, writeFileSync, realpathSync, statSync } from "node:fs";
 import { join, dirname, basename, isAbsolute } from "node:path";
-import { fileURLToPath } from "node:url";
 import { PNG } from "pngjs";
 import {
   inspect,
@@ -30,21 +33,8 @@ import {
 } from "./design.ts";
 import { preset } from "./preset.ts";
 
-export const root = fileURLToPath(new URL("../", import.meta.url));
-export const home = process.env.SKIN_STUDIO_DATA || join(root, "studio-data");
 export const input = join(home, "imports"),
   output = join(home, "exports");
-for (const d of [input, output]) mkdirSync(d, { recursive: true });
-const db = new DatabaseSync(join(home, "studio.sqlite"));
-db.exec(`
- PRAGMA foreign_keys=ON;
- PRAGMA busy_timeout=5000;
- PRAGMA journal_mode=WAL;
- CREATE TABLE IF NOT EXISTS projects(id INTEGER PRIMARY KEY,name TEXT,model TEXT,revision INTEGER,pos INTEGER,last INTEGER,locks TEXT);
- CREATE TABLE IF NOT EXISTS versions(id INTEGER,pos INTEGER,png BLOB,PRIMARY KEY(id,pos));
- CREATE TABLE IF NOT EXISTS artwork(id INTEGER,pos INTEGER,stack TEXT NOT NULL,PRIMARY KEY(id,pos),
- FOREIGN KEY(id,pos) REFERENCES versions(id,pos) ON DELETE CASCADE);
-`);
 export function encode(p: Pixels, width = 64, height = 64) {
   const png = new PNG({ width, height });
   png.data = Buffer.from(p);
@@ -64,9 +54,11 @@ export function decode(bytes: Buffer) {
 }
 export function loadImport(file: string) {
   if (isAbsolute(file)) {
-    if (!/\.png$/i.test(file)) throw Error("Yalnızca .png dosyası içe aktarılabilir");
+    if (!/\.png$/i.test(file))
+      throw Error("Yalnızca .png dosyası içe aktarılabilir");
     const path = realpathSync(file);
-    if (statSync(path).size > 1048576) throw Error("PNG dosyası 1 MB sınırını aşıyor");
+    if (statSync(path).size > 1048576)
+      throw Error("PNG dosyası 1 MB sınırını aşıyor");
     return decode(readFileSync(path));
   }
   if (!/^[\p{L}\p{N}_ .-]+\.png$/iu.test(file) || basename(file) !== file)
@@ -83,15 +75,16 @@ export async function fetchMinecraftSkin(username: string): Promise<{
 }> {
   const clean = username.trim();
   if (!/^[A-Za-z0-9_]{3,16}$/.test(clean))
-    throw Error("Geçersiz Minecraft kullanıcı adı (3–16 karakter, harf/rakam/_)");
+    throw Error(
+      "Geçersiz Minecraft kullanıcı adı (3–16 karakter, harf/rakam/_)",
+    );
   const profileRes = await fetch(
     `https://api.mojang.com/users/profiles/minecraft/${encodeURIComponent(clean)}`,
     { signal: AbortSignal.timeout(10000) },
   );
   if (profileRes.status === 404 || profileRes.status === 204)
     throw Error(`Minecraft oyuncusu bulunamadı: ${clean}`);
-  if (!profileRes.ok)
-    throw Error(`Mojang API hatası (${profileRes.status})`);
+  if (!profileRes.ok) throw Error(`Mojang API hatası (${profileRes.status})`);
   const profile = (await profileRes.json()) as { id: string; name: string };
   const sessionRes = await fetch(
     `https://sessionserver.mojang.com/session/minecraft/profile/${profile.id}`,
@@ -120,17 +113,6 @@ export async function fetchMinecraftSkin(username: string): Promise<{
   const model: Model = skinInfo.metadata?.model === "slim" ? "slim" : "classic";
   return { name: profile.name, model, pixels };
 }
-function atomic<T>(fn: () => T) {
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    const result = fn();
-    db.exec("COMMIT");
-    return result;
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
-  }
-}
 type Row = {
   id: number;
   name: string;
@@ -139,6 +121,7 @@ type Row = {
   locks: string;
   pos: number;
   last: number;
+  first: number;
 };
 function meta(r: Row): Meta {
   return {
@@ -147,13 +130,21 @@ function meta(r: Row): Meta {
     model: r.model,
     revision: r.revision,
     locks: JSON.parse(r.locks),
-    undo: r.pos > 0,
+    undo: r.pos > (r.first ?? 0),
     redo: r.pos < r.last,
   };
 }
-export function list() {
+const projectFields =
+  "p.*,(SELECT min(pos) FROM versions v WHERE v.id=p.id) AS first";
+export function list(archived = false) {
   return (
-    db.prepare("SELECT * FROM projects ORDER BY id DESC").all() as Row[]
+    db
+      .prepare(
+        "SELECT " +
+          projectFields +
+          " FROM projects p WHERE archived=? ORDER BY id DESC",
+      )
+      .all(Number(archived)) as Row[]
   ).map(meta);
 }
 function pack(stack: Sheet[]) {
@@ -176,7 +167,9 @@ function unpack(text: string | null, p: Pixels): Sheet[] {
 export function get(id: number) {
   const r = db
     .prepare(
-      "SELECT p.*,v.png,a.stack FROM projects p JOIN versions v USING(id,pos) LEFT JOIN artwork a USING(id,pos) WHERE p.id=?",
+      "SELECT " +
+        projectFields +
+        ",v.png,a.stack FROM projects p JOIN versions v USING(id,pos) LEFT JOIN artwork a USING(id,pos) WHERE p.id=? AND p.archived=0",
     )
     .get(id) as (Row & { png: Uint8Array; stack: string | null }) | undefined;
   if (!r) throw Error("Proje bulunamadı");
@@ -250,6 +243,10 @@ export function update(
       const png = encode(composite(stack));
       db.prepare("DELETE FROM versions WHERE id=? AND pos>?").run(id, s.pos);
       db.prepare("INSERT INTO versions VALUES(?,?,?)").run(id, s.pos + 1, png);
+      db.prepare("DELETE FROM versions WHERE id=? AND pos<?").run(
+        id,
+        s.pos + 1 - 100,
+      );
       if (stack.length > 1)
         db.prepare("INSERT INTO artwork VALUES(?,?,?)").run(
           id,
@@ -296,7 +293,7 @@ export function update(
 }
 export function previousPixels(id: number): Pixels | null {
   const s = get(id);
-  if (s.pos <= 0) return null;
+  if (!s.undo) return null;
   const row = db
     .prepare("SELECT png FROM versions WHERE id=? AND pos=?")
     .get(id, s.pos - 1) as { png: Uint8Array } | undefined;
@@ -304,7 +301,9 @@ export function previousPixels(id: number): Pixels | null {
 }
 export function fingerprint() {
   const rows = db
-    .prepare("SELECT id,revision,pos,locks FROM projects ORDER BY id DESC")
+    .prepare(
+      "SELECT id,revision,pos,locks FROM projects WHERE archived=0 ORDER BY id DESC",
+    )
     .all() as { id: number; revision: number; pos: number; locks: string }[];
   return rows.map((r) => `${r.id}:${r.revision}:${r.pos}:${r.locks}`).join("|");
 }
@@ -333,4 +332,106 @@ export function save(id: number, revision?: number) {
       throw err;
   }
   return path;
+}
+
+export function compose(input: {
+  id?: number;
+  revision?: number;
+  create?: { name: string; model: Model; template?: "blank" | "violet" };
+  steps: BatchStep[];
+  quantizeOuterAlpha?: boolean;
+}) {
+  return atomic(() => {
+    let { id, revision } = input;
+    if (id === undefined) {
+      if (!input.create)
+        throw Error(
+          "Var olan proje için id veya yeni proje için create gerekli",
+        );
+      const { name, model, template } = input.create;
+      const created = create(name, model, preset(model, template !== "violet"));
+      id = created.id;
+      revision = created.revision;
+    }
+    update(id, revision, {
+      action: "batch",
+      steps: input.steps,
+      quantizeOuterAlpha: input.quantizeOuterAlpha,
+    });
+    return get(id);
+  });
+}
+export function timeline(id: number) {
+  const { pos, revision, model } = get(id);
+  return {
+    pos,
+    revision,
+    frames: db
+      .prepare("SELECT pos,png FROM versions WHERE id=? ORDER BY pos DESC")
+      .all(id)
+      .map((v) => ({
+        pos: Number(v.pos),
+        image: encode(
+          render(model, decode(Buffer.from(v.png as Uint8Array)), {
+            width: 72,
+            height: 96,
+          }).data,
+          72,
+          96,
+        ).toString("base64"),
+      })),
+  };
+}
+export function organize(
+  id: number,
+  revision: number,
+  action: "rename" | "archive" | "unarchive" | "delete" | "duplicate",
+  name?: string,
+  position?: number,
+) {
+  if (action === "delete") snapshot("delete");
+  return atomic(() => {
+    const row = db
+      .prepare("SELECT * FROM projects WHERE id=? AND revision=?")
+      .get(id, revision);
+    if (!row) throw Error("Proje değişti. Listeyi yenile.");
+    if (action === "delete") {
+      if (!row.archived) throw Error("Önce projeyi arşivle");
+      db.prepare("DELETE FROM versions WHERE id=?").run(id);
+      db.prepare("DELETE FROM projects WHERE id=?").run(id);
+      return;
+    }
+    if (action === "duplicate") {
+      const pos = position ?? Number(row.pos);
+      const v = db
+        .prepare(
+          "SELECT png,stack FROM versions LEFT JOIN artwork USING(id,pos) WHERE id=? AND pos=?",
+        )
+        .get(id, pos);
+      if (!v) throw Error("Geçmiş kaydı bulunamadı");
+      const copy = db
+        .prepare(
+          "INSERT INTO projects(name,model,revision,pos,last,locks) VALUES(?,?,1,0,0,?)",
+        )
+        .run(
+          name ?? String(row.name).slice(0, 51) + " · Kopya",
+          row.model,
+          row.locks,
+        ).lastInsertRowid;
+      db.prepare("INSERT INTO versions VALUES(?,0,?)").run(copy, v.png);
+      if (v.stack)
+        db.prepare("INSERT INTO artwork VALUES(?,0,?)").run(copy, v.stack);
+      return Number(copy);
+    }
+    if (action === "rename") {
+      if (!name) throw Error("Ad gerekli");
+      db.prepare(
+        "UPDATE projects SET name=?,revision=revision+1 WHERE id=?",
+      ).run(name, id);
+    } else
+      db.prepare(
+        "UPDATE projects SET archived=?,revision=revision+1 WHERE id=?",
+      ).run(Number(action === "archive"), id);
+    return id;
+  });
 }

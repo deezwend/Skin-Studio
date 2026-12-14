@@ -14,23 +14,23 @@ npm.cmd run build
 npm.cmd start
 ```
 
-[Editör](http://127.0.0.1:37164) yalnızca bu bilgisayarda dinler. İlk açılışta Mor Gece örneği yüklenir. Başlığın yanındaki menüden projeyi seç. + ile yeni bir proje oluştur. PNG içe aktarırken kol genişliğini seç. Slim 3, Classic 4 piksel kullanır. Kaynak PNG'nin üzerine yazılmaz.
+[Web arayüzü](http://127.0.0.1:37164) yalnızca bu bilgisayarda dinler. Masaüstü sürümü kendi boş portunu seçer. Pencereyi kapattığında sunucusu da kapanır. Ajanların başlattığı stdio MCP işlemleri bağımsız çalışır.
 
-- V döndürür, B boyar, E dış katmanı siler, G bitişik rengi doldurur, I renk alır.
-- Sağ sürükleme ile döndür, Shift ve sağ sürükleme ile kaydır, tekerlek ile yakınlaştır. 2B haritada sağ sürükleme kaydırır.
-- Sol paneldeki kilit her iki katmanı korur. Göz simgeleri yalnızca görünümü etkiler. 3B görünümde etkin katmana, 2B haritada doğrudan tıklanan yüzeye çizilir.
-- Ctrl+Z geri alır, Ctrl+Y yineler. Tüm düzenlemeler diske yazılır. Geri aldıktan sonra yeni çizim yaparsan yineleme geçmişi silinir.
-- Ana katmanda saydam piksel varsa dışa aktarmadan önce doldur. İkinci katmanda saydamlık kullanılabilir.
-- Yerel arayüz açık projedeki dış değişiklikleri yaklaşık saniyede bir kontrol eder. Yeni açılan projelere kendiliğinden geçmez. Aynı anda yazma girişiminde eski sürümü kullanan düzenleme reddedilir.
+## Projeler ve yükseltme
 
-## 0.4 · Canlı AI Vitrini ve Hızlı Ajan Motoru
+EXE, kaynak kod ve tüm kullanıcı bağlantıları varsayılan olarak `%USERPROFILE%\AppData\Local\Skin Studio\studio-data` klasörünü kullanır. Özel test profili için `SKIN_STUDIO_DATA` değişkenine ayrı bir mutlak yol ver. Bu durumda otomatik eski veri aktarımı devre dışı kalır.
 
-- **Canlı 3D Vitrin Modu:** Uygulama artık varsayılan olarak sade bir 3D vitrin olarak açılır. Ajan MCP üzerinden değişiklik yaptığında arayüz SSE (`/api/events`) ile anında güncellenir ve bildirim gösterir. Manuel piksel düzenleme için üst bardaki **İnce ayar** düğmesiyle klasik editör çekmecesi açılabilir.
-- **Önce / Sonra Kıyasla & Sürükle-Bırak:** Üst bardaki kıyasla düğmesiyle bir önceki sürümle anlık karşılaştırma yapabilir, pencereye herhangi bir 64×64 PNG sürükleyip bırakabilir veya **Yeni skin → Minecraft adı** sekmesinden Mojang üzerinden doğrudan skin çekebilirsin.
-- **Masaüstü Mini / Üstte Tut Modu:** Masaüstü penceresinde **Üstte tut** ve **Mini mod** (420×560 kompakt vitrin) düğmeleriyle sohbet penceresinin yanında canlı önizleme tutabilirsin.
-- **Güçlü MCP Pipeline (`compose_skin`):** Tek araç çağrısında 1–32 katman/parça/efekt/simetrik boyama adımını atomik uygulayıp tek 2×2 **contact sheet** önizlemesi döner. Grup hedefleri (`all`, `arms`, `legs`, `limbs`, `clothing`, `torso`), `autoShade` / `recolor` efektleri, `import_username`, mutlak yol destekli `import_skin`, opsiyonel `revision`, 20 hazır parça ve 3 hazır MCP Prompt (`restyle_skin`, `from_username`, `from_description`) eklendi.
+Güncelleme öncesinde açık stüdyoyu ve eski MCP süreçlerini kapat. Kurulu uygulama ilk çalıştırıldığında önceki kurulumun `studio-data` klasörünü yedekleyip içe aktarır. Kaynak sürüm ayrıca proje dizini ve `release/app` içindeki eski verileri ilk çalıştırmada bir defa taşır. Her kaynak için tüm projeler yeni kimliklerle eklenir. Aynı adlı kayıtlar, tasarım katmanları, geçmiş, kilitler ve orijinal dosyalar korunur. İçe ve dışa aktarılan dosyalar çakışırsa kopyaya yeni ad verilir. Aktarımdan sonra ajanları yeniden başlat ve proje kimliklerini `list_projects` ile yenile.
 
-## 0.3 · Ajan bağlantıları
+Başlıktaki klasör simgesi **Proje yönetimi** ekranını açar.
+
+- Projeyi yeniden adlandır, çoğalt veya arşivle. Silme işlemi yalnızca arşivde, onay ve yedekleme sonrasında yapılır.
+- **Geçmiş** bölümünde bir önizleme seçerek o adımı yeni projeye kopyala. Yeni düzenlemelerde son 100 geri alma adımı saklanır.
+- **Yedekler** bölümünden SQLite anlık görüntüsü al. Geri yüklemede yedekteki tüm projeler geçmişleriyle ayrı kopyalar olarak eklenir. Otomatik yedekler uygulama veya MCP çalışırken günlük alınır ve son 14 tanesi tutulur. Elle alınan, silme, aktarma ve yükseltme yedekleri ayrıca saklanır. Cihaz dışında da bir kopya bulundurmak için `backups`, `imports` ve `exports` klasörlerini kopyala.
+- **Uygulama** sekmesinde GitHub sürümlerini isteğe bağlı denetle. Uygun sürümü indirip aynı dizine kur. Yükleyici kayıtlara dokunmaz. Seçtiğin ajan bağlantılarını kurar.
+- Modeli sürükleyerek döndür, Shift ile kaydır, tekerlek ile yakınlaştır. MCP çizimleri ve katman değişiklikleri canlı izlenir. **MineSkin** ile yükleme isteğe bağlıdır. Kurulu masaüstü sürümünde anahtar Windows Kimlik Bilgileri Yöneticisi'nde tutulabilir.
+
+## Ajan bağlantıları
 
 Uygulamada **Ajanlar → Bağla** kullanıcı düzeyinde Codex, Claude Code, Antigravity veya Cursor ayarını ekler. Kurulum sihirbazında istemciler başlangıçta seçili değildir. **Test et** yerel MCP oturumu açıp araç listesini ve proje okumasını doğrular. İstemcinin kendisini ayrıca yeniden başlatmak ve gerekiyorsa erişimi onaylamak gerekir.
 
@@ -50,7 +50,7 @@ Uygulamada **Ajanlar → Bağla** kullanıcı düzeyinde Codex, Claude Code, Ant
 
 ### Ajan için kullanım
 
-1. `list_projects` ile projeyi bul. Alternatif olarak `create_skin` ile `blank` veya `violet` şablonundan başla. `import_skin` sadece `studio-data/imports` içindeki PNG dosya adını kabul eder.
+1. `list_projects` ile projeyi bul. Alternatif olarak `create_skin` ile `blank` veya `violet` şablonundan başla. `import_skin` için `imports` içindeki dosya adını veya mutlak PNG yolunu ver.
 2. `inspect_skin` için `geometry: true` ver. `read_face` ile ham pikselleri incele. Sağ ve sol karaktere göredir. Her yüzeyde (0,0) sol üst köşedir. `base` ile `outer` ayrı yüzeylerdir.
 3. `apply_operations` ile 1–256 işlemi tek sürüm olarak gönder. `pattern` satırlarında nokta mevcut pikseli korur. Ayrıca `pixels`, `fill`, `flood`, `mirror`, `replace` desteklenir. Renkler #RRGGBB veya #RRGGBBAA. Silme için #00000000 kullan.
 4. `set_locks` tüm kilit listesini değiştirir. Kilitli bölgeleri kullanıcı istemeden açma. `history` ile undo veya redo uygula. Sürüm çakışmasında projeyi yeniden incele.
@@ -86,15 +86,11 @@ Veriler `studio-data/studio.sqlite` dosyasında, CLI önizlemeleri `previews` ve
 
 `npm.cmd run check`, `npm.cmd test`, `npm.cmd run build` ve ardından `npm.cmd run test:ui` çalıştır. Arayüz testi Edge kullanır ve ayrı bir test veritabanı açar.
 
-### 0.2 · Tasarım katmanları ve masaüstü
-
-Minecraft katmanı model üzerindeki derinliği belirler. Tasarım katmanı ise çizimin hangi düzenlenebilir sayfaya gideceğini belirler. Eski kayıtlar Orijinal olarak açılır. En fazla 24 katman kullanılabilir. Her adım otomatik kaydedilir. Parçalar sekmesinde renk seçip katman olarak ekle. Giysiler altındaki kabartma ayrıntılarını örter. Ceketi gizlediğinde altındaki çizimler yeniden görünür.
-
-Efekt sekmesinde şiddet ve alanı seç, model üzerinde inceleyip Uygula düğmesine bas. Efekt etkin tasarım katmanının dolu piksellerini değiştirir. Kaydetmeden önce sekmeden ayrılırsan önizleme iptal edilir. Kilitli bir vücut parçasına dokunan işlemler reddedilir.
+### Masaüstü paketi
 
 [Ajana yönelik tasarım rehberi](DESIGN.md) koordinat, parça, efekt ve MCP örneklerini içerir.
 
-Windows x64 masaüstü paketini üretmek için Rust MSVC, Windows SDK, Inno Setup 6 ve Node.js ile `npm.cmd run desktop` çalıştır. Uygulama Windows WebView2 Runtime kullanır. Kurulum dosyası `release/Skin-Studio-0.3.0-Setup.exe` altında üretilir. Kurulu kopya kendi studio-data klasörünü kullanır. Proje klasöründeki `Skin Studio Desktop.cmd` ise yerel sürüm verilerini ve önceki projeleri açar. Her iki durumda da iki farklı stüdyo sürümünden aynı veritabanına eşzamanlı yazma.
+Windows x64 masaüstü paketini üretmek için Rust MSVC, Windows SDK, Inno Setup 6 ve Node.js ile `npm.cmd run desktop` çalıştır. Uygulama Windows WebView2 Runtime kullanır. Sürüm kaynağı `package.json` içindeki version alanıdır. `npm.cmd run version:sync` yerel sürüm bilgilerini eşitler. Kurulum dosyası `release/Skin-Studio-<sürüm>-Setup.exe` altında üretilir. `npm.cmd run test:desktop` geçici kurulumda WebView2, yeniden kurulum, MCP, örnek kimlik bilgisi ve çökme kurtarma kontrollerini çalıştırır. Windows'ta PowerShell 7 gerekir.
 
 ### Sınırlar
 

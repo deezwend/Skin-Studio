@@ -54,10 +54,8 @@ export function isDarkTheme(id: ThemeId): boolean {
 }
 
 export function resolveInitialTheme(): ThemeId {
-  if (typeof localStorage !== "undefined") {
-    const saved = localStorage.getItem("skin-theme");
-    if (isThemeId(saved)) return saved;
-  }
+  const theme=typeof document==="undefined"?null:document.documentElement.dataset.theme;
+  if(isThemeId(theme))return theme;
   if (
     typeof window !== "undefined" &&
     window.matchMedia?.("(prefers-color-scheme: dark)").matches

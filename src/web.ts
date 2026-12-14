@@ -1,3 +1,7 @@
+import { checkUpdates, credential, vault } from "./maintenance.ts";
+import { isThemeId } from "./themes.ts";
+import { name } from "./schema.ts";
+import pkg from "../package.json" with { type: "json" };
 import { actions, agentIds, manage, overview } from "./agents.ts";
 import { uploadToMineSkin, visibilities } from "./mineskin.ts";
 import { createServer, type ServerResponse } from "node:http";
@@ -22,6 +26,28 @@ function broadcast(source: "ui" | "agent") {
   }
 }
 const commands = z.discriminatedUnion("cmd", [
+  z
+    .object({
+      cmd: z.literal("settings"),
+      theme: z.string().refine(isThemeId).optional(),
+      active: id.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      cmd: z.literal("manage"),
+      action: z.enum(["archive", "unarchive", "delete", "rename", "duplicate"]),
+      ...change,
+      name: name.optional(),
+      position: z.number().int().nonnegative().optional(),
+    })
+    .strict(),
+  z.object({ cmd: z.literal("library") }).strict(),
+  z.object({ cmd: z.literal("timeline"), id }).strict(),
+  z.object({ cmd: z.literal("backup") }).strict(),
+  z.object({ cmd: z.literal("restore"), file: z.string().max(120) }).strict(),
+  z.object({ cmd: z.literal("updates") }).strict(),
+  z.object({ cmd: z.literal("key"), forget: z.boolean().optional() }).strict(),
   z.object({ cmd: z.literal("agents") }).strict(),
   z
     .object({
@@ -37,12 +63,43 @@ const commands = z.discriminatedUnion("cmd", [
       ...change,
       name: z.string().trim().max(48).optional(),
       visibility: z.enum(visibilities).default("unlisted"),
+      remember: z.boolean().optional(),
+      useSaved: z.boolean().optional(),
       apiKey: z.string().trim().max(256).optional(),
     })
     .strict(),
 ]);
 async function run(c: z.infer<typeof commands>) {
   switch (c.cmd) {
+    case "settings":
+      if (c.theme) db.setSetting("theme", c.theme);
+      if (c.active) db.setSetting("active", String(c.active));
+      return {
+        active: Number(db.setting("active")) || null,
+        theme: db.setting("theme"),
+      };
+    case "library":
+      return {
+        data: db.home,
+        version: pkg.version,
+        archived: db.list(true),
+        backups: db.snapshots(),
+      };
+    case "timeline":
+      return db.timeline(c.id);
+    case "manage": {
+      const id = db.organize(c.id, c.revision, c.action, c.name, c.position);
+      return { id };
+    }
+    case "backup":
+      return { file: db.snapshot("manual") };
+    case "restore":
+      return { count: db.restore(c.file) };
+    case "updates":
+      return checkUpdates();
+    case "key":
+      if (c.forget) credential("forget");
+      return { vault, saved: vault && Boolean(credential("status")) };
     case "agents":
       return overview();
     case "agent":
@@ -52,18 +109,22 @@ async function run(c: z.infer<typeof commands>) {
     case "mineskin_upload": {
       const s = db.get(c.id);
       const { png, file } = db.exported(c.id, c.revision);
-      return uploadToMineSkin({
+      const apiKey = c.apiKey || (c.useSaved ? credential("read") : undefined);
+      if (c.useSaved && !apiKey) throw Error("Kayıtlı anahtar bulunamadı");
+      const result = await uploadToMineSkin({
         png,
         file,
         name: c.name || s.name,
         variant: s.model,
         visibility: c.visibility,
-        apiKey: c.apiKey,
+        apiKey,
       });
+      if (c.remember && c.apiKey) credential("write", c.apiKey);
+      return result;
     }
   }
 }
-db.create("Mor Gece", "classic", undefined, true);
+if (!db.list(true).length) db.create("Mor Gece", "classic", undefined, true);
 lastFingerprint = db.fingerprint();
 const watcher = setInterval(() => {
   if (!sseClients.size) return;
@@ -80,7 +141,7 @@ const watcher = setInterval(() => {
 watcher.unref();
 const server = createServer(async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
-  res.setHeader("X-Skin-Studio", "0.4.0");
+  res.setHeader("X-Skin-Studio", pkg.version);
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader(
     "Content-Security-Policy",
@@ -122,7 +183,9 @@ const server = createServer(async (req, res) => {
         if (size > 1500000) throw Error("Dosya çok büyük");
         chunks.push(b);
       }
-      const parsed = commands.parse(JSON.parse(Buffer.concat(chunks).toString()));
+      const parsed = commands.parse(
+        JSON.parse(Buffer.concat(chunks).toString()),
+      );
       const out = await run(parsed);
       res.end(JSON.stringify(out));
       return;
@@ -185,7 +248,17 @@ const server = createServer(async (req, res) => {
         woff2: "font/woff2",
       } as Record<string, string>
     )[file.split(".").pop()!];
-    const data = readFileSync(join(db.root, "dist", file));
+    let data = readFileSync(join(db.root, "dist", file));
+    const theme = db.setting("theme");
+    if (file === "index.html" && isThemeId(theme))
+      data = Buffer.from(
+        data
+          .toString()
+          .replace(
+            '<html lang="tr"',
+            '<html lang="tr" data-theme="' + theme + '"',
+          ),
+      );
     res.writeHead(200, { "Content-Type": mime }).end(data);
   } catch (e) {
     res.writeHead(400).end(
@@ -204,5 +277,10 @@ server.listen(port, "127.0.0.1", () => {
 });
 if (process.env.SKIN_DESKTOP === "1") {
   process.stdin.resume();
-  process.stdin.on("end", () => server.close(() => process.exit(0)));
+  process.stdin.on("end", () => {
+    clearInterval(watcher);
+    for (const client of sseClients) client.end();
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 400).unref();
+  });
 }

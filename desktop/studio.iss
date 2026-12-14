@@ -1,7 +1,7 @@
 [Setup]
 AppId={{DC6B0D9C-242D-4CF6-81EB-2EF01E893882}
 AppName=Skin Studio
-AppVersion=0.4.0
+AppVersion=0.6.0
 AppPublisher=Skin Studio
 DefaultDirName={localappdata}\Programs\Skin Studio
 DefaultGroupName=Skin Studio
@@ -11,16 +11,17 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
 OutputDir=..\release
-OutputBaseFilename=Skin-Studio-0.4.0-Setup
+OutputBaseFilename=Skin-Studio-0.6.0-Setup
 SetupIconFile=studio.ico
 UninstallDisplayIcon={app}\Skin Studio.exe
 Compression=lzma2/fast
 SolidCompression=yes
 WizardStyle=modern
-CloseApplications=no
+CloseApplications=yes
+RestartApplications=no
 Uninstallable=not PortableMode
 CreateUninstallRegKey=not PortableMode
-UsePreviousAppDir=no
+UsePreviousAppDir=yes
 
 [Languages]
 Name: "turkish"; MessagesFile: "compiler:Languages\Turkish.isl"

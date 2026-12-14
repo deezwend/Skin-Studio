@@ -29,14 +29,10 @@
     Palette,
   } from "@lucide/svelte";
   import Sheets from "./Sheets.svelte";
+  import Projects from "./Projects.svelte";
   import Agents from "./Agents.svelte";
   import MineSkin from "./MineSkin.svelte";
-  import {
-    themes,
-    isThemeId,
-    isDarkTheme,
-    type ThemeId,
-  } from "./themes.ts";
+  import { themes, isThemeId, isDarkTheme, type ThemeId } from "./themes.ts";
   import { baseSheet, type Sheet } from "./design.ts";
   import {
     parts,
@@ -85,7 +81,9 @@
     playing = false;
   let comparing = false,
     prevPixels: Pixels | null = null;
-  let pinned = false,
+  let pinned = Boolean(
+      (window as unknown as { __SKIN_PINNED__?: boolean }).__SKIN_PINNED__,
+    ),
     mini = false,
     maximized = false;
   let theme: ThemeId =
@@ -162,7 +160,7 @@
   function setTheme(next: ThemeId) {
     theme = next;
     document.documentElement.dataset.theme = next;
-    localStorage.setItem("skin-theme", next);
+    saveSetting({ theme: next });
     themeMenuOpen = false;
   }
 
@@ -277,6 +275,23 @@
     return json;
   }
 
+  let preferred = 0,
+    pending = false;
+  let saving = Promise.resolve();
+  function saveSetting(values: object) {
+    saving = saving
+      .then(() => api("/api", { cmd: "settings", ...values }))
+      .catch(() => tell("Tercihler kaydedilemedi"));
+  }
+  async function refresh(id?: number) {
+    if (id) await load(id, true);
+    await sync();
+  }
+  function releases() {
+    const url = "https://github.com/ysft1rt-art/Skin-Studio/releases/latest";
+    if (hasDesktopIpc) sendDesktop("open:" + url);
+    else window.open(url, "_blank", "noopener,noreferrer");
+  }
   async function load(id: number, resetView = false) {
     const ticket = ++epoch;
     const {
@@ -286,7 +301,11 @@
     }: DocumentData & {
       stack: (Omit<Sheet, "pixels"> & { pixels: string })[];
     } = await api("/api/" + id);
-    if (ticket !== epoch || drag) return;
+    if (ticket !== epoch) return;
+    if (drag) {
+      pending = true;
+      return;
+    }
     m = meta;
     p = new Uint8ClampedArray(pixels);
     comparing = false;
@@ -304,23 +323,39 @@
       layer = "base";
       reset();
     }
-    localStorage.setItem("skin-id", String(id));
+    if (preferred !== id) {
+      preferred = id;
+      saveSetting({ active: id });
+    }
   }
 
-  async function applyEntries(entries: Meta[], source: "init" | "ui" | "agent") {
-    if (drag) return;
+  async function applyEntries(
+    entries: Meta[],
+    source: "init" | "ui" | "agent",
+  ) {
+    if (drag) {
+      pending = true;
+      return;
+    }
+    const newest = projects[0]?.id;
     projects = entries;
     offline = false;
     const active =
-      entries.find(
-        (a) => a.id === (m?.id ?? Number(localStorage.getItem("skin-id"))),
-      ) ?? entries[0];
-    if (!active) return;
+      entries.find((a) => a.id === (m?.id ?? preferred)) ?? entries[0];
+    if (!active) {
+      ++epoch;
+      m = undefined;
+      p = empty();
+      stack = [baseSheet(p)];
+      comparing = false;
+      canvas?.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
+      return;
+    }
     const isNewFromAgent =
       source === "agent" &&
       m &&
       entries[0] &&
-      entries[0].id > m.id &&
+      entries[0].id > (newest ?? m.id) &&
       !entries.some((e) => e.id === m!.id && e.revision !== m!.revision);
     const target = isNewFromAgent ? entries[0] : active;
     if (!m || target.id !== m.id || target.revision !== m.revision) {
@@ -336,13 +371,16 @@
     }
   }
 
-  async function sync() {
-    if (drag) return;
+  async function sync(source: "init" | "agent" = "init") {
+    if (drag) {
+      pending = true;
+      return;
+    }
     const ticket = epoch;
     try {
       const entries: Meta[] = await api();
-      if (ticket !== epoch || drag) return;
-      await applyEntries(entries, "init");
+      if (ticket !== epoch) return;
+      await applyEntries(entries, source);
     } catch {
       offline = true;
     }
@@ -375,7 +413,10 @@
       startX: e.clientX,
       startY: e.clientY,
       id: e.pointerId,
-      mode: flat || e.shiftKey || e.button === 1 || e.button === 2 ? "pan" : "rotate",
+      mode:
+        flat || e.shiftKey || e.button === 1 || e.button === 2
+          ? "pan"
+          : "rotate",
     };
   }
 
@@ -406,6 +447,10 @@
       }
     }
     drag = undefined;
+    if (pending) {
+      pending = false;
+      void sync("agent");
+    }
   }
 
   function key(e: KeyboardEvent) {
@@ -431,7 +476,13 @@
       tell(ok ? `Kaydedildi: ${file}` : "PNG kaydedilemedi");
     };
 
-    sync();
+    const initial = api("/api", { cmd: "settings" })
+      .then((s) => {
+        preferred = s.active ?? 0;
+      })
+      .catch(() => {
+        offline = true;
+      });
     if (hasDesktopIpc) {
       requestAnimationFrame(() =>
         requestAnimationFrame(() => sendDesktop("win:show")),
@@ -444,7 +495,12 @@
           source: "init" | "ui" | "agent";
           projects: Meta[];
         };
-        void applyEntries(data.projects, data.source);
+        void initial
+          .then(() => applyEntries(data.projects, data.source))
+          .catch(() => {
+            offline = true;
+            void sync();
+          });
       } catch {
         // ignore malformed event
       }
@@ -495,7 +551,7 @@
   </div>
   <div class="divider"></div>
   <label class="project"
-    ><span class="project-name">{m?.name ?? "Yükleniyor…"}</span>
+    ><span class="project-name">{m?.name ?? "Proje yok"}</span>
     <ChevronDown size={14} /><select
       aria-label="Proje seç"
       value={m?.id}
@@ -506,6 +562,7 @@
   >
   <div class="spacer"></div>
   {#if !mini}
+    <Projects active={m} {refresh} openReleases={releases} />
     <Agents />
     <button
       class:on={comparing}
@@ -519,10 +576,8 @@
       desktop={hasDesktopIpc}
       onNotice={tell}
     />
-    <button
-      class="primary action"
-      disabled={!m}
-      on:click={downloadPng}><Download size={14} />PNG indir</button
+    <button class="primary action" disabled={!m} on:click={downloadPng}
+      ><Download size={14} />PNG indir</button
     >
     <div class="divider"></div>
   {/if}
@@ -583,7 +638,9 @@
           title={maximized ? "Önceki boyut" : "Ekranı kapla"}
           aria-label={maximized ? "Önceki boyut" : "Ekranı kapla"}
           on:click={() => sendDesktop("win:maximize")}
-          >{#if maximized}<Copy size={12} />{:else}<Square size={12} />{/if}</button
+          >{#if maximized}<Copy size={12} />{:else}<Square
+              size={12}
+            />{/if}</button
         >
       {/if}
       <button
@@ -609,7 +666,9 @@
             hideOuter = !hideOuter;
             if (hideOuter) layer = "base";
           }}
-          >{#if hideOuter}<EyeOff size={15} />{:else}<Eye size={15} />{/if}</button
+          >{#if hideOuter}<EyeOff size={15} />{:else}<Eye
+              size={15}
+            />{/if}</button
         >
       </h2>
       {#each parts as key}
@@ -637,7 +696,9 @@
             >{names[key]}</button
           >
           {#if locked}
-            <span class="lock-badge" title="Kilitli bölüm"><Lock size={13} /></span>
+            <span class="lock-badge" title="Kilitli bölüm"
+              ><Lock size={13} /></span
+            >
           {/if}
           <button
             title={names[key] + " görünürlüğü"}
@@ -668,7 +729,9 @@
           use:preview={{ p: displayPixels, r, grid: true, dark }}
         ></canvas>
       </div>
-      <div class="caption">{names[part]} · {sides[face]} <span>{r.w} × {r.h} px</span></div>
+      <div class="caption">
+        {names[part]} · {sides[face]} <span>{r.w} × {r.h} px</span>
+      </div>
       {#if report.palette.length}
         <hr />
         <h2>
@@ -753,7 +816,9 @@
             hideOuter = !hideOuter;
             if (hideOuter) layer = "base";
           }}
-          >{#if hideOuter}<EyeOff size={14} />{:else}<Layers size={14} />{/if}Dış</button
+          >{#if hideOuter}<EyeOff size={14} />{:else}<Layers
+              size={14}
+            />{/if}Dış</button
         >
       {/if}
     </div>
@@ -763,7 +828,9 @@
         class="expand float"
         title="Çalışma alanını genişlet"
         on:click={() => (full = !full)}
-        >{#if full}<Minimize size={16} />{:else}<Maximize size={16} />{/if}</button
+        >{#if full}<Minimize size={16} />{:else}<Maximize
+            size={16}
+          />{/if}</button
       >
     {/if}
 
@@ -773,7 +840,9 @@
           title="Yürüme önizlemesi"
           class:on={playing}
           on:click={() => (playing = !playing)}
-          >{#if playing}<Pause size={16} />{:else}<Play size={16} />{/if}</button
+          >{#if playing}<Pause size={16} />{:else}<Play
+              size={16}
+            />{/if}</button
         >
         <div class="divider"></div>
       {/if}
@@ -795,7 +864,9 @@
 </main>
 
 <footer>
-  <span class:offline class="dot"></span>{offline ? "Bağlantı kesildi" : "Bağlı"}
+  <span class:offline class="dot"></span>{offline
+    ? "Bağlantı kesildi"
+    : "Bağlı"}
   <div class="divider"></div>
   {m?.model === "slim" ? "Slim" : "Classic"} · 64 × 64 px
   {#if !mini}
@@ -805,6 +876,9 @@
     >
   {/if}
   <div class="spacer"></div>
+  {#if offline}<button class="action" on:click={() => location.reload()}
+      >Yeniden bağlan</button
+    >{/if}
   {#if m}<Check size={14} /> Sürüm {m.revision}{/if}
 </footer>
 

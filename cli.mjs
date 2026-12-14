@@ -1,8 +1,10 @@
+import { home } from "./src/paths.ts";
+import pkg from "./package.json" with { type: "json" };
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { join } from "node:path";
 import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
-const client = new Client({ name: "skin-studio-cli", version: "0.1.0" });
+const client = new Client({ name: "skin-studio-cli", version: pkg.version });
 const [name = "list_projects", input = "{}"] = process.argv.slice(2);
 try {
   await client.connect(
@@ -23,11 +25,7 @@ try {
     for (const [i, item] of res.content.entries()) {
       if (item.type === "text") console.log(item.text);
       if (item.type === "image" && name === "render_skin") {
-        const dir = join(
-          process.env.SKIN_STUDIO_DATA ||
-            join(import.meta.dirname, "studio-data"),
-          "previews",
-        );
+        const dir = join(home, "previews");
         mkdirSync(dir, { recursive: true });
         const path = join(
           dir,

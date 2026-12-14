@@ -1,3 +1,5 @@
+import { home as data, custom } from "./paths.ts";
+import pkg from "../package.json" with { type: "json" };
 import {
   existsSync,
   readFileSync,
@@ -37,8 +39,6 @@ const suffix = import.meta.filename.endsWith(".ts") ? "ts" : "mjs";
 const executable = portable(process.execPath);
 const script = portable(join(root, "src", "mcp." + suffix));
 const helper = portable(join(root, "src", "connect." + suffix));
-const data = resolve(process.env.SKIN_STUDIO_DATA || join(root, "studio-data"));
-const custom = data !== resolve(root, "studio-data");
 const command = {
   command: executable,
   args: [script],
@@ -277,12 +277,18 @@ export function status(agent: Agent) {
 export function overview() {
   return {
     agents: agentIds.map(status),
+    version: pkg.version,
+    data,
+    script,
     json: JSON.stringify({ mcpServers: { [server]: command } }, null, 2),
   };
 }
 async function probe() {
   // Test only the bundled executable and entry point. Never execute commands from a user's config.
-  const client = new Client({ name: "skin-studio-check", version: "0.3.0" });
+  const client = new Client({
+    name: "skin-studio-check",
+    version: pkg.version,
+  });
   const transport = new StdioClientTransport({ ...command, stderr: "ignore" });
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10000);
@@ -307,7 +313,12 @@ async function probe() {
       { signal: controller.signal, timeout: 5000 },
     );
     if (sample.isError) throw Error();
-    return tools.tools.length;
+    const info = JSON.parse((sample.content as { text: string }[])[0].text);
+    if (resolve(info.imports) !== join(data, "imports")) throw Error();
+    return {
+      count: tools.tools.length,
+      version: client.getServerVersion()?.version,
+    };
   } catch {
     throw new ConfigError(
       "Skin Studio MCP başlatılamadı. Uygulama dosyalarını ve veri klasörünü kontrol et.",
@@ -338,7 +349,7 @@ export async function manage(agent: Agent, action: Action) {
     }
     if (action === "test" && s.state !== "configured")
       throw new ConfigError("Önce bağlantıyı ekle.");
-    const count = await probe();
+    const { count, version } = await probe();
     const changed = action === "connect" && mutate(agent, false);
     const updated = status(agent);
     if (updated.state !== "configured")
@@ -347,10 +358,15 @@ export async function manage(agent: Agent, action: Action) {
       ...updated,
       ok: true,
       tools: count,
+      version,
+      data,
+      current: version === pkg.version,
       message:
         (changed ? "Kayıt eklendi. " : "Kayıt doğrulandı. ") +
         count +
-        " MCP aracı bulundu, proje listesi okundu.",
+        " MCP aracı bulundu, proje listesi okundu. MCP v" +
+        version +
+        (version === pkg.version ? " · Güncel" : " · Sürüm farklı"),
     };
   } catch (e) {
     return { agent, ok: false, message: safeError(e) };

@@ -1,12 +1,14 @@
 {
   "name": "mcp-skin-studio",
-  "version": "0.4.0",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "engines": {
     "node": ">=24.12"
   },
   "scripts": {
+    "version:sync": "node desktop/version.mjs",
+    "test:desktop": "node tests/desktop.mjs",
     "desktop": "node desktop/package.mjs",
     "agents": "node src/connect.ts",
     "mcp": "node src/mcp.ts",

@@ -1,4 +1,5 @@
 #![windows_subsystem = "windows"]
+mod credential;
 use std::{
     env,
     ffi::c_void,
@@ -91,8 +92,13 @@ fn save_png_dialog(hwnd: isize, suggested: &PathBuf) -> Option<PathBuf> {
     if ok == 0 {
         return None;
     }
-    let len = file_buf.iter().position(|&c| c == 0).unwrap_or(file_buf.len());
-    Some(PathBuf::from(std::ffi::OsString::from_wide(&file_buf[..len])))
+    let len = file_buf
+        .iter()
+        .position(|&c| c == 0)
+        .unwrap_or(file_buf.len());
+    Some(PathBuf::from(std::ffi::OsString::from_wide(
+        &file_buf[..len],
+    )))
 }
 
 struct Service(Child);
@@ -122,13 +128,23 @@ enum UserAction {
     DownloadDone(Option<PathBuf>, bool),
 }
 
-fn launch(smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
-    let exe = env::current_exe()?;
-    let root = exe.parent().ok_or("Uygulama klasörü yok")?;
-    let data = env::var_os("SKIN_STUDIO_DATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| root.join("studio-data"));
-    fs::create_dir_all(&data)?;
+#[link(name = "kernel32")]
+extern "system" {
+    fn CreateEventW(
+        attributes: *const c_void,
+        manual: i32,
+        initial: i32,
+        name: *const u16,
+    ) -> isize;
+    fn SetEvent(handle: isize) -> i32;
+    fn WaitForSingleObject(handle: isize, ms: u32) -> u32;
+    fn GetLastError() -> u32;
+}
+fn start_server(
+    root: &std::path::Path,
+    data: &std::path::Path,
+    requested: u16,
+) -> Result<(Service, u16), Box<dyn std::error::Error>> {
     let log = fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -137,7 +153,7 @@ fn launch(smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
         Command::new(root.join("node.exe"))
             .arg(root.join("src/web.mjs"))
             .current_dir(root)
-            .env("SKIN_PORT", "0")
+            .env("SKIN_PORT", requested.to_string())
             .env("SKIN_DESKTOP", "1")
             .env("SKIN_STUDIO_DATA", &data)
             .creation_flags(0x08000000)
@@ -146,13 +162,70 @@ fn launch(smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
             .stderr(log)
             .spawn()?,
     );
-    let mut line = String::new();
-    BufReader::new(service.0.stdout.take().unwrap()).read_line(&mut line)?;
+    let stdout = service.0.stdout.take().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        let _ = BufReader::new(stdout).read_line(&mut line);
+        let _ = tx.send(line);
+    });
+    let line = rx
+        .recv_timeout(Duration::from_secs(25))
+        .map_err(|_| "Yerel sunucu 25 saniyede yanıt vermedi.")?;
     let port = line
         .trim()
         .strip_prefix("Skin Studio http://127.0.0.1:")
-        .ok_or("Sunucu açılamadı. studio-data/desktop.log dosyasını kontrol edin.")?
+        .ok_or(format!(
+            "Sunucu açılamadı. Kayıt dosyası: {}",
+            data.join("desktop.log").display()
+        ))?
         .parse::<u16>()?;
+
+    Ok((service, port))
+}
+fn launch(smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
+    let exe = env::current_exe()?;
+    let root = exe.parent().ok_or("Uygulama klasörü yok")?;
+    let root = root.to_path_buf();
+    let data = env::var_os("SKIN_STUDIO_DATA")
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env::var_os("USERPROFILE").unwrap_or_default())
+                .join("AppData/Local/Skin Studio/studio-data")
+        });
+    fs::create_dir_all(&data)?;
+    let data = std::path::absolute(data)?;
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    use std::hash::{Hash, Hasher};
+    data.canonicalize()?
+        .to_string_lossy()
+        .to_lowercase()
+        .hash(&mut hash);
+    let event_name: Vec<u16> = format!("Local\\SkinStudio-{}-{}\0", hash.finish(), smoke)
+        .encode_utf16()
+        .collect();
+    let event = unsafe { CreateEventW(std::ptr::null(), 0, 0, event_name.as_ptr()) };
+    if event == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    if unsafe { GetLastError() } == 183 {
+        unsafe { SetEvent(event) };
+        return Ok(());
+    }
+    let (service, port) = start_server(&root, &data, 0)?;
+    let prefs = data.join("window.txt");
+    let saved = fs::read_to_string(&prefs).unwrap_or_default();
+    let sizes: Vec<_> = saved
+        .split_whitespace()
+        .filter_map(|s| s.parse::<u32>().ok())
+        .collect();
+    let mut size = match sizes.as_slice() {
+        [w, h, ..] if (360..=7680).contains(w) && (480..=4320).contains(h) => (*w, *h),
+        _ => (1240, 820),
+    };
+    let mut pinned = sizes.get(3) == Some(&1);
+    let mut mini = false;
     let url = format!("http://127.0.0.1:{port}/");
     let events = EventLoopBuilder::<UserAction>::with_user_event().build();
     let window = WindowBuilder::new()
@@ -160,7 +233,9 @@ fn launch(smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
         .with_decorations(false)
         .with_undecorated_shadow(true)
         .with_visible(false)
-        .with_inner_size(LogicalSize::new(1240, 820))
+        .with_inner_size(LogicalSize::new(size.0, size.1))
+        .with_maximized(sizes.get(2) == Some(&1))
+        .with_always_on_top(pinned)
         .with_min_inner_size(LogicalSize::new(360, 480))
         .build(&events)?;
     let hwnd = window.hwnd();
@@ -168,6 +243,7 @@ fn launch(smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
     let proxy = events.create_proxy();
     let dl_proxy = events.create_proxy();
     let base_script = "window.__SKIN_DESKTOP__=true;document.addEventListener('contextmenu',e=>e.preventDefault());document.addEventListener('dragstart',e=>e.preventDefault());";
+    let base_script = format!("{base_script}window.__SKIN_PINNED__={pinned};");
     let init_script = if smoke {
         format!("{base_script}const ready=setInterval(()=>{{if(document.querySelector('.stack .row') && document.querySelector('.viewport')?.width>0){{clearInterval(ready);window.ipc.postMessage('ready')}}}},100);")
     } else {
@@ -228,7 +304,8 @@ fn launch(smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
             }
             other if other.starts_with("open:https://") => {
                 let target = &other["open:".len()..];
-                if target.starts_with("https://mineskin.org/")
+                if target == "https://github.com/ysft1rt-art/Skin-Studio/releases/latest"
+                    || target.starts_with("https://mineskin.org/")
                     || target.starts_with("https://minesk.in/")
                     || target.starts_with("https://account.mineskin.org/")
                 {
@@ -240,8 +317,21 @@ fn launch(smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
     let webview = builder.build(&window)?;
     let deadline = Instant::now() + Duration::from_secs(20);
     let show_deadline = Instant::now() + Duration::from_millis(1800);
-    let mut shown = smoke;
+    let hidden_test = env::var_os("SKIN_STUDIO_PROFILE").is_some()
+        && env::args().any(|a| a == "--background-test");
+    if hidden_test {
+        let quit = events.create_proxy();
+        std::thread::spawn(move || {
+            let mut line = String::new();
+            let _ = std::io::stdin().read_line(&mut line);
+            let _ = quit.send_event(UserAction::Quit);
+        });
+    }
+    let mut shown = smoke || hidden_test;
     let mut service = Some(service);
+    let mut next_check = Instant::now();
+    let mut retries = 0;
+    let signal = event;
     events.run(move |event, _, flow| {
         let _keep_alive = (&webview, &context);
         *flow = if smoke {
@@ -249,8 +339,40 @@ fn launch(smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
         } else if !shown {
             ControlFlow::WaitUntil(show_deadline)
         } else {
-            ControlFlow::Wait
+            ControlFlow::WaitUntil(next_check)
         };
+        if !smoke && Instant::now() >= next_check {
+            next_check = Instant::now() + Duration::from_millis(500);
+            if !hidden_test && unsafe { WaitForSingleObject(signal, 0) } == 0 {
+                window.set_visible(true);
+                window.set_minimized(false);
+                window.set_focus();
+            }
+            let down = service.as_mut().is_none_or(|s| !matches!(s.0.try_wait(), Ok(None)));
+            if down && retries < 3 {
+                drop(service.take());
+                retries += 1;
+                match start_server(&root, &data, port) {
+                    Ok((child, _)) => {
+                        service = Some(child);
+                        let _ = webview.evaluate_script("location.reload()");
+                    }
+                    Err(e) => {
+                        use std::io::Write;
+                        if let Ok(mut log) = fs::OpenOptions::new().append(true).open(data.join("desktop.log")) {
+                            let _ = writeln!(log, "{e}");
+                        }
+                        next_check = Instant::now() + Duration::from_secs(2);
+                    }
+                }
+            } else if down && retries == 3 {
+                let _ = webview.evaluate_script("document.body.textContent='Yerel sunucuya bağlanılamadı. Skin Studio’yu yeniden açın. Ayrıntılar studio-data/desktop.log dosyasında.'");
+                retries += 1;
+            }
+            if shown {
+                *flow = ControlFlow::WaitUntil(next_check);
+            }
+        }
         if !shown && Instant::now() >= show_deadline {
             shown = true;
             window.set_visible(true);
@@ -262,6 +384,10 @@ fn launch(smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
                 ..
             }
             | Event::UserEvent(UserAction::Quit) => {
+                if !smoke {
+                    let state = format!("{} {} {} {}", size.0, size.1, window.is_maximized() as u8, (pinned && !mini) as u8);
+                    let _ = fs::write(&prefs, state);
+                }
                 drop(service.take());
                 *flow = ControlFlow::Exit;
             }
@@ -277,6 +403,12 @@ fn launch(smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
                 ..
             } => {
                 let maxed = window.is_maximized();
+                if !maxed && !mini {
+                    let s = window.inner_size().to_logical::<u32>(window.scale_factor());
+                    if s.width >= 360 && s.height >= 480 {
+                        size = (s.width, s.height);
+                    }
+                }
                 let _ = webview.evaluate_script(&format!(
                     "window.__setMaximized && window.__setMaximized({maxed});"
                 ));
@@ -295,9 +427,12 @@ fn launch(smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
                 ));
             }
             Event::UserEvent(UserAction::Pin(on)) => {
+                pinned = on;
                 window.set_always_on_top(on);
             }
             Event::UserEvent(UserAction::Mini(on)) => {
+                mini = on;
+                pinned = on;
                 if on && window.is_maximized() {
                     window.set_maximized(false);
                 }
@@ -305,12 +440,12 @@ fn launch(smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
                 window.set_inner_size(if on {
                     LogicalSize::new(420, 560)
                 } else {
-                    LogicalSize::new(1240, 820)
+                    LogicalSize::new(size.0, size.1)
                 });
             }
             Event::UserEvent(UserAction::OpenUrl(target)) => {
-                let _ = Command::new("cmd")
-                    .args(["/C", "start", "", &target])
+                let _ = Command::new("explorer.exe")
+                    .arg(&target)
                     .creation_flags(0x08000000)
                     .spawn();
             }
@@ -336,6 +471,12 @@ fn launch(smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn main() {
+    if env::args().nth(1).as_deref() == Some("--credential") {
+        if credential::run(&env::args().nth(2).unwrap_or_default()).is_err() {
+            std::process::exit(1)
+        }
+        return;
+    }
     let smoke = env::args().any(|a| a == "--smoke-test");
     if let Err(error) = launch(smoke) {
         if !smoke {

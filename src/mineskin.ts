@@ -1,3 +1,4 @@
+import pkg from "../package.json" with { type: "json" };
 import type { Model } from "./skin.ts";
 
 export const visibilities = ["public", "unlisted", "private"] as const;
@@ -57,7 +58,7 @@ type RawResponse = {
 };
 
 const DEFAULT_BASE = "https://api.mineskin.org";
-const USER_AGENT = "SkinStudio/0.4.0";
+const USER_AGENT = "SkinStudio/" + pkg.version;
 
 function normalizeVisibility(
   raw: string | number | undefined,

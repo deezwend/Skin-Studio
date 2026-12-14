@@ -1,3 +1,4 @@
+import "./version.mjs";
 import { build } from "esbuild";
 import { execFileSync } from "node:child_process";
 import {
@@ -103,7 +104,7 @@ writeFileSync(
 );
 writeFileSync(
   join(dest, "KULLANIM.md"),
-  "# Skin Studio\n\nWindows x64 ve Microsoft Edge WebView2 Runtime gerekir. Başlat menüsünden Skin Studio uygulamasını aç. Projeler kurulum klasöründeki studio-data içinde kalır. Yedek alırken editörü ve MCP işlemlerini kapat.\n\nAjanlar düğmesiyle Codex, Claude Code, Antigravity veya Cursor bağla. İstersen talimatı kopyalayıp ajana gönder. Adımlar CONNECT.md içinde. MCP sunucusu src/mcp.mjs, tasarım rehberi DESIGN.md dosyasındadır.\n",
+  "# Skin Studio\n\nWindows x64 ve Microsoft Edge WebView2 Runtime gerekir. Başlat menüsünden Skin Studio uygulamasını aç. Projeler kullanıcı profilindeki AppData/Local/Skin Studio/studio-data klasöründe saklanır. Proje yönetimi ekranından yedek alabilir ve geri yükleyebilirsin.\n\nAjanlar düğmesiyle Codex, Claude Code, Antigravity veya Cursor bağla. İstersen talimatı kopyalayıp ajana gönder. Adımlar CONNECT.md içinde. MCP sunucusu src/mcp.mjs, tasarım rehberi DESIGN.md dosyasındadır.\n",
 );
 run(process.env.ISCC || "C:/Program Files (x86)/Inno Setup 6/ISCC.exe", [
   "/Q",

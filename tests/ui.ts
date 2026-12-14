@@ -64,15 +64,24 @@ try {
 
   // Verify AI slop and edit controls are absent
   assert.equal(await page.getByText("Canlı vitrin").count(), 0);
-  assert.equal(await page.getByRole("button", { name: "İnce ayar" }).count(), 0);
-  assert.equal(await page.getByRole("button", { name: "İçe aktar" }).count(), 0);
+  assert.equal(
+    await page.getByRole("button", { name: "İnce ayar" }).count(),
+    0,
+  );
+  assert.equal(
+    await page.getByRole("button", { name: "İçe aktar" }).count(),
+    0,
+  );
 
   await page.screenshot({ path: "test-output/studio-light.png" });
 
   // Verify multi-theme picker
   const btn = (name: string) => page.getByRole("button", { name, exact: true });
   const rev = (v: number) =>
-    page.locator("footer").getByText("Sürüm " + v).waitFor();
+    page
+      .locator("footer")
+      .getByText("Sürüm " + v)
+      .waitFor();
 
   await page.getByRole("button", { name: "Renk teması" }).click();
   await page.getByRole("menuitemradio", { name: "Zümrüt" }).click();
@@ -95,7 +104,12 @@ try {
     const r = await fetch("/api", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ cmd: "history", id: 1, revision: 1, action: "undo" }),
+      body: JSON.stringify({
+        cmd: "history",
+        id: 1,
+        revision: 1,
+        action: "undo",
+      }),
     });
     return r.status;
   });
@@ -150,6 +164,9 @@ try {
         encoding: "utf8",
       }),
     );
+  await page.locator("canvas.viewport").hover();
+  await page.mouse.down();
+  await page.mouse.move(610, 380);
   call("apply_operations", {
     id: 1,
     revision: 1,
@@ -163,6 +180,9 @@ try {
       },
     ],
   });
+  await page.waitForTimeout(750);
+  await rev(1);
+  await page.mouse.up();
   await rev(2);
   await page.getByTitle("#aa2233").waitFor();
 
@@ -176,7 +196,10 @@ try {
 
   // Verify MineSkin upload modal and end-to-end upload flow
   await btn("MineSkin'e yükle").click();
-  await page.locator("dialog[open]").getByRole("button", { name: "MineSkin'e yükle" }).click();
+  await page
+    .locator("dialog[open]")
+    .getByRole("button", { name: "MineSkin'e yükle" })
+    .click();
   await page.getByText("https://minesk.in/demo99").waitFor();
   await page.screenshot({ path: "test-output/mineskin.png" });
   await btn("MineSkin penceresini kapat").click();
@@ -191,6 +214,40 @@ try {
   const bytes = readFileSync(f!);
   assert.deepEqual([...bytes.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47]);
 
+  // Project management, safe duplicates, history and backups.
+  await btn("Proje yönetimi").click();
+  await page.getByLabel("Proje adı").fill("Deneme");
+  await btn("Adı kaydet").click();
+  await rev(3);
+  await btn("Proje yönetimi").click();
+  await btn("Geçmişi gör").click();
+  await page.getByAltText("Adım 0").waitFor();
+  await page.screenshot({ path: "test-output/history.png" });
+  await page.getByAltText("Adım 0").click();
+  await rev(1);
+  await btn("Proje yönetimi").click();
+  await btn("Arşivle").click();
+  await rev(3);
+  await btn("Proje yönetimi").click();
+  await btn("Arşiv").click();
+  await btn("Geri al").click();
+  await page
+    .locator(".project-name")
+    .filter({ hasText: "Deneme · Kopya" })
+    .waitFor();
+  await rev(3);
+  await btn("Proje yönetimi").click();
+  await btn("Yedekler").click();
+  await btn("Şimdi yedekle").click();
+  await page.getByText("Yedek doğrulandı.").waitFor();
+  await btn("Yönetimi kapat").click();
+  await page.reload();
+  await rev(3);
+  assert.equal(await page.getByLabel("Proje seç").inputValue(), "2");
+  assert.equal(
+    await page.evaluate(() => document.documentElement.dataset.theme),
+    "dark",
+  );
   // Verify responsive mobile layout
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: "test-output/mobile.png", fullPage: true });

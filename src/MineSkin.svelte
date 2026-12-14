@@ -17,16 +17,13 @@
   export let desktop = false;
   export let onNotice: (text: string) => void = () => {};
 
-  const API_KEY_STORAGE = "skin-mineskin-key";
-
   let modal: HTMLDialogElement;
   let skinName = "";
   let visibility: Visibility = "unlisted";
-  let apiKey =
-    typeof localStorage !== "undefined"
-      ? (localStorage.getItem(API_KEY_STORAGE) ?? "")
-      : "";
-  let rememberKey = Boolean(apiKey);
+  let apiKey = "",
+    rememberKey = false,
+    saved = false,
+    vault = false;
   let showKey = false;
   let uploading = false;
   let error = "";
@@ -60,13 +57,23 @@
     }
   }
 
-  function persistKey() {
-    if (typeof localStorage === "undefined") return;
-    const clean = apiKey.trim();
-    if (rememberKey && clean) {
-      localStorage.setItem(API_KEY_STORAGE, clean);
-    } else {
-      localStorage.removeItem(API_KEY_STORAGE);
+  async function keyStatus(forget = false) {
+    try {
+      const r = await fetch("/api", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cmd: "key", forget }),
+      });
+      const result = await r.json();
+      if (!r.ok) throw Error(result.error);
+      vault = result.vault;
+      saved = result.saved;
+      if (forget) {
+        apiKey = "";
+        rememberKey = false;
+      }
+    } catch (e) {
+      error = e instanceof Error ? e.message : "Anahtar okunamadı";
     }
   }
 
@@ -75,6 +82,10 @@
     skinName = meta.name.slice(0, 48);
     error = "";
     manual = "";
+    apiKey = "";
+    rememberKey = false;
+    showKey = false;
+    if (desktop) void keyStatus();
     modal.showModal();
   }
 
@@ -87,7 +98,7 @@
     uploading = true;
     error = "";
     manual = "";
-    persistKey();
+
     try {
       const res = await fetch("/api", {
         method: "POST",
@@ -98,12 +109,16 @@
           revision: meta.revision,
           name: skinName.trim().slice(0, 48) || meta.name.slice(0, 48),
           visibility,
+          remember: rememberKey,
+          useSaved: saved && !apiKey.trim(),
           ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
         }),
       });
       const json = (await res.json()) as MineSkinResult & { error?: string };
       if (!res.ok) throw Error(json.error || "MineSkin yüklemesi başarısız");
       result = json;
+      apiKey = "";
+      if (desktop) void keyStatus();
       onNotice(
         json.duplicate
           ? "MineSkin bağlantısı hazır (mevcut kayıt)"
@@ -152,7 +167,9 @@
   {#if !valid}
     <div class="banner warn" role="alert">
       <AlertTriangle size={15} />
-      <span>Ana katmanda saydam piksel var. Yüklemeden önce eksik bölgeleri boya.</span>
+      <span
+        >Ana katmanda saydam piksel var. Yüklemeden önce eksik bölgeleri boya.</span
+      >
     </div>
   {/if}
 
@@ -185,7 +202,11 @@
           on:click={() => (showKey = !showKey)}
         >
           <KeyRound size={13} />
-          {showKey ? "API anahtarını gizle" : "MineSkin API anahtarı (isteğe bağlı)"}
+          {showKey
+            ? "API anahtarını gizle"
+            : saved
+              ? "Kayıtlı MineSkin anahtarı kullanılacak"
+              : "MineSkin API anahtarı (isteğe bağlı)"}
         </button>
         <button
           type="button"
@@ -203,14 +224,20 @@
           placeholder="Boş bırakılabilir · Daha yüksek hız limiti için yapıştır"
           disabled={uploading}
         />
-        <label class="remember">
-          <input
-            type="checkbox"
-            bind:checked={rememberKey}
-            on:change={persistKey}
-          />
-          <span>Bu cihazda hatırla</span>
-        </label>
+        {#if vault}<label class="remember">
+            <input
+              type="checkbox"
+              bind:checked={rememberKey}
+              disabled={uploading}
+            />
+            <span>Yeni anahtarı Windows’ta hatırla</span>
+          </label>{/if}
+        {#if saved}<button
+            class="action"
+            type="button"
+            disabled={uploading}
+            on:click={() => keyStatus(true)}>Kayıtlı anahtarı unut</button
+          >{/if}
       {/if}
     </div>
 

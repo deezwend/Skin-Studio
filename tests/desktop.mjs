@@ -19,7 +19,7 @@ const run = (exe, args) =>
       SKIN_STUDIO_DATA: data,
     },
   });
-const install = (version = pkg.version, tasks = "codex,antigravity") =>
+const install = (version = pkg.version, tasks = "") =>
   run(resolve(`release/Skin-Studio-${version}-Setup.exe`), [
     "/VERYSILENT",
     "/SUPPRESSMSGBOXES",
@@ -33,7 +33,7 @@ const install = (version = pkg.version, tasks = "codex,antigravity") =>
 const previous = process.env.SKIN_TEST_PREVIOUS;
 if (previous) {
   assert.match(previous, /^\d+\.\d+\.\d+$/);
-  install(previous);
+  install(previous, "codex,antigravity");
   const old = new Client({ name: "upgrade", version: previous });
   try {
     await old.connect(
@@ -74,6 +74,12 @@ const cmd = (...args) =>
       ...args,
     ]).toString(),
   );
+if (!previous) {
+  for (const agent of ["codex", "antigravity", "claude", "cursor"])
+    assert.equal(cmd("status", agent).state, "missing");
+  for (const agent of ["codex", "antigravity"])
+    assert.equal(cmd("connect", agent).state, "configured");
+}
 assert.equal(cmd("status", "codex").state, "configured");
 assert.equal(cmd("test", "antigravity").tools, 17);
 assert.equal(cmd("status", "claude").state, "missing");

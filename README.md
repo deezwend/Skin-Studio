@@ -34,7 +34,7 @@ Başlıktaki klasör simgesi **Proje yönetimi** ekranını açar.
 
 ## Ajan bağlantıları
 
-Uygulamada **Ajanlar → Bağla** kullanıcı düzeyinde Codex, Claude Code, Antigravity veya Cursor ayarını ekler. Kurulum sihirbazında istemciler başlangıçta seçili değildir. **Test et** yerel MCP oturumu açıp araç listesini ve proje okumasını doğrular. İstemcinin kendisini ayrıca yeniden başlatmak ve gerekiyorsa erişimi onaylamak gerekir.
+Uygulamada **Ajanlar → Bağla** kullanıcı düzeyinde Codex, Claude Code, Antigravity veya Cursor ayarını ekler. Masaüstü kurucusu ajan ayarlarına dokunmaz. İlk açılışta kayıtlı bağlantın yoksa istediğin ajanları bağlayabilir veya **Şimdilik atla** ile devam edebilirsin. Bu seçim ekranı aynı veri klasörü için tekrar açılmaz. Logolar [Lobe Icons](https://github.com/lobehub/lobe-icons) paketinden gelir. **Test et** yerel MCP oturumu açıp araç listesini ve proje okumasını doğrular. İstemcinin kendisini ayrıca yeniden başlatmak ve gerekiyorsa erişimi onaylamak gerekir.
 
 **Talimatı kopyala** düğmesi, seçilen ajan için kurulum ve veri klasörüne uygun bir PowerShell komutu verir. Stüdyo penceresi açılmadan da [ajan bağlantı rehberi](CONNECT.md) kullanılabilir. Geliştirme dizininde örnek komut `node src/connect.ts connect antigravity`. Aşağıdaki eski yerel yöntem sadece bu projeye bağlanmak isteyenler içindir.
 

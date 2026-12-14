@@ -1,7 +1,7 @@
 [Setup]
 AppId={{DC6B0D9C-242D-4CF6-81EB-2EF01E893882}
 AppName=Skin Studio
-AppVersion=0.6.1
+AppVersion=0.6.2
 AppPublisher=Skin Studio
 DefaultDirName={localappdata}\Programs\Skin Studio
 DefaultGroupName=Skin Studio
@@ -11,7 +11,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
 OutputDir=..\release
-OutputBaseFilename=Skin-Studio-0.6.1-Setup
+OutputBaseFilename=Skin-Studio-0.6.2-Setup
 SetupIconFile=studio.ico
 UninstallDisplayIcon={app}\Skin Studio.exe
 Compression=lzma2/fast
@@ -32,10 +32,6 @@ Name: "turkish"; MessagesFile: "compiler:Languages\Turkish.isl"
 Root: HKCU; Subkey: "Software\Skin Studio"; ValueType: string; ValueName: "InstallDir"; ValueData: "{app}"; Flags: uninsdeletevalue uninsdeletekeyifempty; Check: not PortableMode
 
 [Tasks]
-Name: codex; Description: "Codex"; GroupDescription: "AI ajanlarına bağlan (bu kullanıcı, tüm projeler)"; Flags: unchecked
-Name: claude; Description: "Claude Code"; GroupDescription: "AI ajanlarına bağlan (bu kullanıcı, tüm projeler)"; Flags: unchecked
-Name: antigravity; Description: "Antigravity"; GroupDescription: "AI ajanlarına bağlan (bu kullanıcı, tüm projeler)"; Flags: unchecked
-Name: cursor; Description: "Cursor"; GroupDescription: "AI ajanlarına bağlan (bu kullanıcı, tüm projeler)"; Flags: unchecked
 Name: desktopicon; GroupDescription: "Kısayollar"; Description: "Masaüstü kısayolu oluştur"; Flags: unchecked
 
 [Files]
@@ -108,27 +104,3 @@ function PortableMode: Boolean;
 begin
  Result := ExpandConstant('{param:PORTABLE|0}') = '1';
 end;
-procedure ConnectAgent(Name: String);
-var Code: Integer;
-begin
- if PortableMode and (GetEnv('SKIN_STUDIO_PROFILE') = '') then Exit;
- if WizardIsTaskSelected(Name) then begin
-   if not Exec(ExpandConstant('{app}\node.exe'), '"'+ExpandConstant('{app}\src\connect.mjs')+'" connect '+Name,
-       ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then begin
-     Log('Skin Studio MCP failed for ' + Name);
-     SuppressibleMsgBox(Name+' bağlantısı kurulamadı. Stüdyoda Ajanlar ekranını kontrol edin.',mbError,MB_OK,IDOK);
-   end;
- end;
-end;
-
-procedure CurStepChanged(CurStep: TSetupStep);
-begin
- if CurStep = ssPostInstall then begin
-   ConnectAgent('codex');
-   ConnectAgent('claude');
-   ConnectAgent('antigravity');
-   ConnectAgent('cursor');
- end;
-end;
-
-

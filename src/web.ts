@@ -29,6 +29,7 @@ const commands = z.discriminatedUnion("cmd", [
   z
     .object({
       cmd: z.literal("settings"),
+      agentsSeen: z.literal(true).optional(),
       theme: z.string().refine(isThemeId).optional(),
       active: id.optional(),
     })
@@ -72,6 +73,7 @@ const commands = z.discriminatedUnion("cmd", [
 async function run(c: z.infer<typeof commands>) {
   switch (c.cmd) {
     case "settings":
+      if (c.agentsSeen) db.setSetting("agentsSeen", "1");
       if (c.theme) db.setSetting("theme", c.theme);
       if (c.active) db.setSetting("active", String(c.active));
       return {
@@ -250,15 +252,21 @@ const server = createServer(async (req, res) => {
     )[file.split(".").pop()!];
     let data = readFileSync(join(db.root, "dist", file));
     const theme = db.setting("theme");
-    if (file === "index.html" && isThemeId(theme))
+    if (file === "index.html") {
+      const welcome =
+        process.env.SKIN_DESKTOP === "1" && !db.setting("agentsSeen");
+      res.setHeader("Cache-Control", "no-store");
       data = Buffer.from(
         data
           .toString()
           .replace(
             '<html lang="tr"',
-            '<html lang="tr" data-theme="' + theme + '"',
+            '<html lang="tr"' +
+              (isThemeId(theme) ? ' data-theme="' + theme + '"' : "") +
+              (welcome ? " data-agent-welcome" : ""),
           ),
       );
+    }
     res.writeHead(200, { "Content-Type": mime }).end(data);
   } catch (e) {
     res.writeHead(400).end(

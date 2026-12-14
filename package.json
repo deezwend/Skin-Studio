@@ -1,6 +1,6 @@
 {
   "name": "mcp-skin-studio",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "private": true,
   "type": "module",
   "engines": {
@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@fontsource-variable/manrope": "^5.0.0",
+    "@lobehub/icons-static-svg": "^1.107.0",
     "@lucide/svelte": "^0.560.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "jpeg-js": "^0.4.4",

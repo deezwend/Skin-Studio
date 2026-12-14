@@ -1,4 +1,9 @@
 <script lang="ts">
+  import { onMount } from "svelte";
+  import codex from "@lobehub/icons-static-svg/icons/codex-color.svg?inline";
+  import claude from "@lobehub/icons-static-svg/icons/claudecode-color.svg?inline";
+  import antigravity from "@lobehub/icons-static-svg/icons/antigravity-color.svg?inline";
+  import cursor from "@lobehub/icons-static-svg/icons/cursor.svg?inline";
   import {
     Plug,
     Copy,
@@ -23,7 +28,39 @@
     version = "",
     script = "";
   let docs: Agent | undefined;
-  const marks = { codex: ">_", claude: "✳", antigravity: "A", cursor: "C" };
+  const marks = { codex, claude, antigravity, cursor };
+  let welcome = false;
+  $: connected = rows.some((row) => row.state === "configured");
+
+  onMount(() => {
+    if (!document.documentElement.hasAttribute("data-agent-welcome")) return;
+    document.documentElement.removeAttribute("data-agent-welcome");
+    void run().then(() => {
+      if (!modal?.isConnected || modal.open || failure) return;
+      if (rows.some((row) => row.state === "configured")) {
+        void remember();
+        return;
+      }
+      welcome = true;
+      modal.showModal();
+    });
+  });
+
+  async function remember() {
+    try {
+      await api({ cmd: "settings", agentsSeen: true });
+    } catch {
+      // Leave the editor available and retry at next launch.
+    }
+  }
+  async function finish() {
+    if (working) return;
+    working = true;
+    await remember();
+    working = false;
+    modal.close();
+    welcome = false;
+  }
   const guide = {
     codex:
       "Codex uygulamasını açıp oturum aç. Ayarlardan MCP sunucularını kontrol et.",
@@ -106,35 +143,58 @@
   title="Ajan bağlantıları"
   on:click={open}><Plug size={15} /><span>Ajanlar</span></button
 >
-<dialog bind:this={modal} aria-labelledby="agents-title">
+<dialog
+  bind:this={modal}
+  aria-labelledby="agents-title"
+  on:cancel={(event) => {
+    if (welcome) {
+      event.preventDefault();
+      void finish();
+    }
+  }}
+>
   <div class="headline">
     <div class="badge"><Plug size={21} /></div>
     <div>
-      <h2 id="agents-title">Ajan bağlantıları</h2>
-      <p>Kullanıcı hesabı · MCP yapılandırması</p>
+      <h2 id="agents-title">
+        {welcome ? "Hangi ajanla çalışıyorsun?" : "Ajan bağlantıları"}
+      </h2>
+      <p>
+        {welcome
+          ? "Skin Studio’ya hoş geldin"
+          : "Kullanıcı hesabı · MCP yapılandırması"}
+      </p>
     </div>
     <div class="spacer"></div>
-    <button title="Yenile" disabled={working} on:click={() => run()}
-      ><RefreshCw size={16} /></button
-    >
-    <button title="Bağlantı penceresini kapat" on:click={() => modal.close()}
-      ><X size={18} /></button
-    >
+    {#if !welcome}<button
+        title="Yenile"
+        disabled={working}
+        on:click={() => run()}><RefreshCw size={16} /></button
+      >
+      <button title="Bağlantı penceresini kapat" on:click={() => modal.close()}
+        ><X size={18} /></button
+      >
+    {/if}
   </div>
   <p class="intro">
-    Skin Studio v{version} · Kullanıcı kayıtları<br />
-    <span title={script} style="overflow-wrap:anywhere"
-      >Veri klasörü · {data}</span
-    ><br />
-    Test, yeni başlatılan MCP sürümünü ve araç sayısını gösterir. Açık oturumları
-    güncellemeden sonra yenile.
+    {#if welcome}Bir veya birden fazla ajan bağlayabilirsin. Bağlantılar bu
+      kullanıcı hesabındaki tüm projeler için geçerli olur.
+    {:else}
+      Skin Studio v{version} · Kullanıcı kayıtları<br />
+      <span title={script} style="overflow-wrap:anywhere"
+        >Veri klasörü · {data}</span
+      ><br />
+      Test, yeni başlatılan MCP sürümünü ve araç sayısını gösterir. Açık oturumları
+      güncellemeden sonra yenile.{/if}
   </p>
   <div class="clients">
     {#each rows as r}
       {@const configured = r.state === "configured"}
       {@const warn = r.state === "error" || r.state === "conflict"}
       <div class="item">
-        <div class={"mark " + r.agent}>{marks[r.agent]}</div>
+        <div class="mark">
+          <img src={marks[r.agent]} width="26" height="26" alt="" />
+        </div>
         <div class="title">
           <strong>{r.label}</strong>
           {#if configured}<small class="green"
@@ -154,18 +214,20 @@
         </div>
         <div class="spacer"></div>
         {#if configured}
-          <button
-            class="action"
-            disabled={working}
-            aria-label={r.label + " bağlantısını test et"}
-            on:click={() => run(r.agent, "test")}>Test et</button
-          >
-          <button
-            class="trash"
-            title={r.label + " bağlantısını kaldır"}
-            disabled={working}
-            on:click={() => run(r.agent, "remove")}><Trash2 size={15} /></button
-          >
+          {#if !welcome}<button
+              class="action"
+              disabled={working}
+              aria-label={r.label + " bağlantısını test et"}
+              on:click={() => run(r.agent, "test")}>Test et</button
+            >
+            <button
+              class="trash"
+              title={r.label + " bağlantısını kaldır"}
+              disabled={working}
+              on:click={() => run(r.agent, "remove")}
+              ><Trash2 size={15} /></button
+            >
+          {/if}
         {:else if warn}
           <button
             class="action"
@@ -194,34 +256,46 @@
     {/each}
   </div>
   <div class="feedback" class:warn={failure} role="status">
-    {#if working}<LoaderCircle size={15} /> Kontrol ediliyor…{:else if note}{note}{:else}Bağladıktan
-      sonra ajanı yeniden başlat.{/if}
+    {#if working}<LoaderCircle size={15} /> Kontrol ediliyor…{:else if note}{note}{:else if welcome}Bağlantıları
+      daha sonra Ajanlar menüsünden yönetebilirsin.{:else}Bağladıktan sonra
+      ajanı yeniden başlat.{/if}
   </div>
-  <div class="delegate">
-    <strong><Terminal size={15} /> Manuel kurulum talimatı</strong>
-    <p>İstemciyi seçip talimatı sohbete yapıştır.</p>
-    <div class="line">
-      <select aria-label="Bağlanacak ajan" bind:value={selected}
-        >{#each rows as row}<option value={row.agent}>{row.label}</option
-          >{/each}</select
-      >
-      <button
-        class="action copy-btn"
-        disabled={!rows.length || working}
-        on:click={() =>
-          copy(
-            rows.find((r) => r.agent === selected)!.prompt,
-            "Bağlantı talimatı",
-          )}><Copy size={14} />Talimatı kopyala</button
-      >
+  {#if welcome}
+    <button
+      class="action finish"
+      class:primary={connected}
+      disabled={working}
+      on:click={finish}
+    >
+      {connected ? "Stüdyoya geç" : "Şimdilik atla"}
+    </button>
+  {:else}
+    <div class="delegate">
+      <strong><Terminal size={15} /> Manuel kurulum talimatı</strong>
+      <p>İstemciyi seçip talimatı sohbete yapıştır.</p>
+      <div class="line">
+        <select aria-label="Bağlanacak ajan" bind:value={selected}
+          >{#each rows as row}<option value={row.agent}>{row.label}</option
+            >{/each}</select
+        >
+        <button
+          class="action copy-btn"
+          disabled={!rows.length || working}
+          on:click={() =>
+            copy(
+              rows.find((r) => r.agent === selected)!.prompt,
+              "Bağlantı talimatı",
+            )}><Copy size={14} />Talimatı kopyala</button
+        >
+      </div>
     </div>
-  </div>
-  <button
-    class="other"
-    disabled={!json}
-    on:click={() => copy(json, "MCP yapılandırması")}
-    ><Copy size={14} /> Diğer MCP istemcileri için JSON kopyala</button
-  >
+    <button
+      class="other"
+      disabled={!json}
+      on:click={() => copy(json, "MCP yapılandırması")}
+      ><Copy size={14} /> Diğer MCP istemcileri için JSON kopyala</button
+    >
+  {/if}
   {#if manual}<textarea
       aria-label="Kopyalanacak metin"
       readonly
@@ -301,22 +375,13 @@
     border-top: 1px solid var(--line);
   }
   .mark {
-    font: 800 15px monospace;
-    width: 32px;
-    height: 32px;
+    background: white;
+    border: 1px solid #0001;
+    flex-shrink: 0;
   }
-  .codex {
-    background: var(--mark-codex-bg);
-    color: var(--mark-codex-fg);
-  }
-  .claude {
-    background: var(--mark-claude-bg);
-    color: var(--mark-claude-fg);
-    font-size: 21px;
-  }
-  .cursor {
-    background: var(--mark-cursor-bg);
-    color: var(--mark-cursor-fg);
+  .action.finish {
+    width: 100%;
+    height: 38px;
   }
   .title {
     display: grid;

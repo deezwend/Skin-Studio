@@ -34,12 +34,13 @@ const env = {
   ...process.env,
   SKIN_STUDIO_DATA: mkdtempSync(resolve("test-output", "ui-")),
   SKIN_PORT: "37165",
+  SKIN_DESKTOP: "1",
   SKIN_STUDIO_PROFILE: mkdtempSync(resolve("test-output/ui-profile-")),
   MINESKIN_API_BASE: `http://127.0.0.1:${mockPort}`,
 };
 const server = spawn(process.execPath, ["src/web.ts"], {
   env,
-  stdio: ["ignore", "pipe", "inherit"],
+  stdio: ["pipe", "pipe", "inherit"],
 });
 const url = "http://127.0.0.1:37165";
 let browser;
@@ -59,6 +60,29 @@ try {
   });
   page.setDefaultTimeout(5000);
   await page.goto(url);
+  const welcome = page.getByRole("dialog", {
+    name: "Hangi ajanla çalışıyorsun?",
+  });
+  await welcome.waitFor();
+  const logos = welcome.locator(".mark img");
+  assert.equal(await logos.count(), 4);
+  await logos.evaluateAll((images) =>
+    Promise.all(images.map((image) => (image as HTMLImageElement).decode())),
+  );
+  await welcome.screenshot({ path: "test-output/first-launch.png" });
+  if (process.env.SKIN_TEST_CONNECT) {
+    for (const name of ["Codex", "Claude Code"]) {
+      await welcome.getByRole("button", { name: name + " bağla" }).click();
+      await welcome.getByText(new RegExp(name + " · Kayıt eklendi")).waitFor();
+    }
+    assert.equal(await welcome.getByText("Kayıtlı").count(), 2);
+    await welcome.getByText("Stüdyoya geç").click();
+  } else {
+    await welcome.getByText("Şimdilik atla").click();
+  }
+  await welcome.waitFor({ state: "hidden" });
+  const second = await page.reload();
+  assert.ok(!(await second!.text()).includes("data-agent-welcome"));
   await page.getByText("Sürüm 1").waitFor();
   await page.evaluate(() => document.fonts.ready);
 

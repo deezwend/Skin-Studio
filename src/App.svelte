@@ -31,6 +31,7 @@
   } from "@lucide/svelte";
   import Sheets from "./Sheets.svelte";
   import Agents from "./Agents.svelte";
+  import MineSkin from "./MineSkin.svelte";
   import { baseSheet, type Sheet } from "./design.ts";
   import {
     parts,
@@ -484,6 +485,12 @@
       disabled={!m?.undo}
       on:click={toggleCompare}><GitCompareArrows size={16} /></button
     >
+    <MineSkin
+      meta={m}
+      valid={report.valid}
+      desktop={hasDesktopIpc}
+      onNotice={tell}
+    />
     <button
       class="primary action"
       disabled={!m}

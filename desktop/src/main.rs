@@ -117,6 +117,7 @@ enum UserAction {
     Drag,
     Minimize,
     ToggleMaximize,
+    OpenUrl(String),
     DownloadDone(Option<PathBuf>, bool),
 }
 
@@ -220,6 +221,15 @@ fn launch(smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
             "win:close" => {
                 let _ = proxy.send_event(UserAction::Quit);
             }
+            other if other.starts_with("open:https://") => {
+                let target = &other["open:".len()..];
+                if target.starts_with("https://mineskin.org/")
+                    || target.starts_with("https://minesk.in/")
+                    || target.starts_with("https://account.mineskin.org/")
+                {
+                    let _ = proxy.send_event(UserAction::OpenUrl(target.to_string()));
+                }
+            }
             _ => (),
         });
     let webview = builder.build(&window)?;
@@ -276,6 +286,12 @@ fn launch(smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
                 } else {
                     LogicalSize::new(1240, 820)
                 });
+            }
+            Event::UserEvent(UserAction::OpenUrl(target)) => {
+                let _ = Command::new("cmd")
+                    .args(["/C", "start", "", &target])
+                    .creation_flags(0x08000000)
+                    .spawn();
             }
             Event::UserEvent(UserAction::DownloadDone(path, success)) => {
                 let label = path

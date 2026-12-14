@@ -1,4 +1,5 @@
 import { actions, agentIds, manage, overview } from "./agents.ts";
+import { uploadToMineSkin, visibilities } from "./mineskin.ts";
 import { createServer, type ServerResponse } from "node:http";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -30,6 +31,15 @@ const commands = z.discriminatedUnion("cmd", [
     })
     .strict(),
   z.object({ cmd: z.literal("save_export"), ...change }),
+  z
+    .object({
+      cmd: z.literal("mineskin_upload"),
+      ...change,
+      name: z.string().trim().max(48).optional(),
+      visibility: z.enum(visibilities).default("unlisted"),
+      apiKey: z.string().trim().max(256).optional(),
+    })
+    .strict(),
 ]);
 async function run(c: z.infer<typeof commands>) {
   switch (c.cmd) {
@@ -39,6 +49,18 @@ async function run(c: z.infer<typeof commands>) {
       return manage(c.agent, c.action);
     case "save_export":
       return { path: db.save(c.id, c.revision) };
+    case "mineskin_upload": {
+      const s = db.get(c.id);
+      const { png, file } = db.exported(c.id, c.revision);
+      return uploadToMineSkin({
+        png,
+        file,
+        name: c.name || s.name,
+        variant: s.model,
+        visibility: c.visibility,
+        apiKey: c.apiKey,
+      });
+    }
   }
 }
 db.create("Mor Gece", "classic", undefined, true);

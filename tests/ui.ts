@@ -1,15 +1,41 @@
 import { chromium } from "playwright-core";
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { resolve } from "node:path";
 import { once } from "node:events";
 import assert from "node:assert/strict";
 mkdirSync("test-output", { recursive: true });
+const mockMineSkin = createServer((req, res) => {
+  req.resume();
+  res.writeHead(200, { "Content-Type": "application/json" });
+  res.end(
+    JSON.stringify({
+      success: true,
+      skin: {
+        uuid: "fedcba9876543210fedcba9876543210",
+        shortId: "demo99",
+        name: "Mor Gece",
+        variant: "classic",
+        visibility: "unlisted",
+        duplicate: false,
+        texture: {
+          url: { skin: "https://textures.minecraft.net/texture/demo99" },
+          data: { value: "MOCKVAL", signature: "MOCKSIG" },
+        },
+      },
+    }),
+  );
+});
+await new Promise<void>((r) => mockMineSkin.listen(0, "127.0.0.1", r));
+const mockPort = (mockMineSkin.address() as AddressInfo).port;
 const env = {
   ...process.env,
   SKIN_STUDIO_DATA: mkdtempSync(resolve("test-output", "ui-")),
   SKIN_PORT: "37165",
   SKIN_STUDIO_PROFILE: mkdtempSync(resolve("test-output/ui-profile-")),
+  MINESKIN_API_BASE: `http://127.0.0.1:${mockPort}`,
 };
 const server = spawn(process.execPath, ["src/web.ts"], {
   env,
@@ -87,9 +113,9 @@ try {
   });
   await btn("Ajan bağlantıları").click();
   await btn("Antigravity bağla").click();
-  await page.getByText(/Kayıt eklendi.*15 MCP/).waitFor();
+  await page.getByText(/Kayıt eklendi.*17 MCP/).waitFor();
   await btn("Antigravity bağlantısını test et").click();
-  await page.getByText(/Kayıt doğrulandı.*15 MCP/).waitFor();
+  await page.getByText(/Kayıt doğrulandı.*17 MCP/).waitFor();
   await page.screenshot({ path: "test-output/agents.png" });
   assert.equal(
     await page
@@ -146,6 +172,13 @@ try {
   await btn("2B").click();
   await page.screenshot({ path: "test-output/atlas.png" });
 
+  // Verify MineSkin upload modal and end-to-end upload flow
+  await btn("MineSkin'e yükle").click();
+  await page.locator("dialog[open]").getByRole("button", { name: "MineSkin'e yükle" }).click();
+  await page.getByText("https://minesk.in/demo99").waitFor();
+  await page.screenshot({ path: "test-output/mineskin.png" });
+  await btn("MineSkin penceresini kapat").click();
+
   // Verify PNG download works and produces a valid PNG file
   const [download] = await Promise.all([
     page.waitForEvent("download"),
@@ -168,4 +201,5 @@ try {
 } finally {
   await browser?.close();
   server.kill();
+  mockMineSkin.close();
 }

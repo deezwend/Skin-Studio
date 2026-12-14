@@ -1,0 +1,12 @@
+node_modules/
+dist/
+studio-data/
+*.log
+.codex/hooks.json
+.codex/config.toml
+.agents/mcp_config.json
+.mcp.json
+test-output/
+desktop/target/
+release/
+

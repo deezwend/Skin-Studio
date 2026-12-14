@@ -1,0 +1,14 @@
+[package]
+name = "skin-studio"
+version = "0.3.0"
+edition = "2021"
+
+[dependencies]
+tao = "0.38"
+wry = "0.58"
+
+[build-dependencies]
+embed-resource = "3"
+
+[profile.release]
+strip = true

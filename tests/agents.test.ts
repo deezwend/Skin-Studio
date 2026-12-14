@@ -1,0 +1,99 @@
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+  existsSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { parse as readJson } from "jsonc-parser";
+import { parse as readToml } from "smol-toml";
+const dir = mkdtempSync(join(tmpdir(), "skin-studio-Şehir ' Ajan "));
+after(() => {
+  try {
+    rmSync(dir, { recursive: true, force: true });
+  } catch {}
+});
+process.env.SKIN_STUDIO_PROFILE = dir;
+process.env.SKIN_STUDIO_DATA = join(dir, "Dünya 1");
+const { agentIds, manage, overview, status } = await import("../src/agents.ts");
+const paths = {
+  codex: ".codex/config.toml",
+  claude: ".claude.json",
+  antigravity: ".gemini/config/mcp_config.json",
+  cursor: ".cursor/mcp.json",
+};
+const foreign = { command: "other.exe", args: ["--test"] };
+const other = {
+  mcpServers: { existing: foreign },
+  nested: { theme: "dark", user: "PRIVATE_TEST_VALUE" },
+};
+const seed = {
+  codex:
+    '# Header\r\nname = "PRIVATE_TEST_VALUE"\r\n[mcp_servers.existing]\r\ncommand = "other.exe"\r\nargs = ["--test"]\r\n',
+  claude: JSON.stringify(other),
+  antigravity: JSON.stringify(other),
+  cursor: "\uFEFF// Header\n" + JSON.stringify(other),
+};
+for (const agent of agentIds) {
+  const file = join(dir, paths[agent]);
+  mkdirSync(dirname(file), { recursive: true });
+  test(
+    agent + " preserves foreign configuration and handles repeated operations",
+    async () => {
+      writeFileSync(file, seed[agent]);
+      assert.equal(status(agent).state, "missing");
+      const added = await manage(agent, "connect");
+      assert.equal(added.ok, true);
+      const first = readFileSync(file, "utf8");
+      assert.equal(status(agent).state, "configured");
+      const doc =
+        agent === "codex"
+          ? readToml(first)
+          : readJson(first.replace(/^\uFEFF/, ""));
+      const servers = agent === "codex" ? doc.mcp_servers : doc.mcpServers;
+      assert.equal(servers.existing.command, foreign.command);
+      assert.match(servers["skin-studio"].args[0], /src\/mcp.ts$/);
+      assert.equal(
+        servers["skin-studio"].env.SKIN_STUDIO_DATA,
+        process.env.SKIN_STUDIO_DATA!.replaceAll("\\", "/"),
+      );
+      assert.ok(status(agent).prompt.includes("Şehir '' Ajan"));
+      assert.ok(!JSON.stringify(overview()).includes("PRIVATE_TEST_VALUE"));
+      assert.equal((await manage(agent, "test")).ok, true);
+      assert.equal((await manage(agent, "connect")).ok, true);
+      assert.equal(readFileSync(file, "utf8"), first);
+      assert.equal((await manage(agent, "remove")).ok, true);
+      assert.equal(status(agent).state, "missing");
+      const final = readFileSync(file, "utf8");
+      if (agent === "codex") assert.equal(final, seed.codex);
+      else assert.deepEqual(readJson(final.replace(/^\uFEFF/, "")), other);
+      if (agent === "cursor") assert.ok(final.startsWith("\uFEFF// Header"));
+      assert.ok(!existsSync(file + ".skin-studio.lock"));
+    },
+  );
+  test(
+    agent + " does not replace malformed or conflicting settings",
+    async () => {
+      for (const invalid of [
+        agent === "codex"
+          ? '[mcp_servers.skin-studio]\ncommand="other"'
+          : '{"mcpServers":{"skin-studio":{"command":"other"}}}',
+        "{broken-PRIVATE_TEST_VALUE",
+        agent === "codex" ? "[a]\n[a]" : '{"mcpServers":{},"mcpServers":{}}',
+      ]) {
+        writeFileSync(file, invalid);
+        for (const action of ["test", "remove", "connect"] as const) {
+          const result = await manage(agent, action);
+          assert.equal(result.ok, false);
+          assert.ok(!JSON.stringify(result).includes("PRIVATE_TEST_VALUE"));
+          assert.equal(readFileSync(file, "utf8"), invalid);
+        }
+      }
+    },
+  );
+}

@@ -1,0 +1,751 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import {
+    ChevronDown,
+    Download,
+    Eye,
+    EyeOff,
+    Lock,
+    Box,
+    Grid2X2,
+    ZoomIn,
+    ZoomOut,
+    Maximize,
+    Minimize,
+    Play,
+    Pause,
+    RotateCcw,
+    X,
+    Minus,
+    Square,
+    Copy,
+    Layers,
+    Check,
+    MousePointer2,
+    GitCompareArrows,
+    Pin,
+    PinOff,
+    PictureInPicture2,
+    Sun,
+    Moon,
+  } from "@lucide/svelte";
+  import Sheets from "./Sheets.svelte";
+  import Agents from "./Agents.svelte";
+  import { baseSheet, type Sheet } from "./design.ts";
+  import {
+    parts,
+    faces,
+    empty,
+    inspect,
+    rect,
+    type Part,
+    type Face,
+    type Layer,
+    type Meta,
+    type DocumentData,
+    type Pixels,
+  } from "./skin.ts";
+  import { draw, preview } from "./canvas.ts";
+  import type { Hit } from "./render.ts";
+
+  const names = {
+    head: "Kafa",
+    body: "Gövde",
+    rightArm: "Sağ kol",
+    leftArm: "Sol kol",
+    rightLeg: "Sağ bacak",
+    leftLeg: "Sol bacak",
+  };
+  const sides = {
+    front: "Ön",
+    back: "Arka",
+    right: "Sağ",
+    left: "Sol",
+    top: "Üst",
+    bottom: "Alt",
+  };
+
+  let projects: Meta[] = [],
+    m: Meta | undefined,
+    p: Pixels = empty();
+  let stack: Sheet[] = [baseSheet(empty())];
+  let part: Part = "head",
+    face: Face = "front",
+    layer: Layer = "base",
+    hidden: Part[] = [],
+    hideOuter = false;
+  let flat = false,
+    full = false,
+    playing = false;
+  let comparing = false,
+    prevPixels: Pixels | null = null;
+  let pinned = false,
+    mini = false,
+    maximized = false;
+  let theme: "light" | "dark" =
+    typeof document !== "undefined" &&
+    document.documentElement.dataset.theme === "dark"
+      ? "dark"
+      : "light";
+
+  const hasDesktopIpc =
+    typeof window !== "undefined" &&
+    Boolean(
+      (window as unknown as { __SKIN_DESKTOP__?: boolean }).__SKIN_DESKTOP__,
+    );
+
+  let yaw = -0.48,
+    pitch = 0.18,
+    zoom = 1,
+    stride = 0,
+    panX = 0,
+    panY = 0;
+  let canvas: HTMLCanvasElement,
+    cw = 0,
+    ch = 0;
+  let msg = "",
+    offline = false;
+  let notice: ReturnType<typeof setTimeout>,
+    epoch = 0;
+  let hit: (x: number, y: number, sample: boolean) => Hit | undefined;
+  let drag:
+    | {
+        x: number;
+        y: number;
+        startX: number;
+        startY: number;
+        mode: "rotate" | "pan";
+        id: number;
+      }
+    | undefined;
+
+  $: displayPixels = comparing && prevPixels ? prevPixels : p;
+  $: r = rect(m?.model ?? "classic", { part, face, layer });
+  $: report = inspect(m?.model ?? "classic", p);
+  $: if (m && canvas && cw && ch)
+    hit = draw(
+      canvas,
+      m.model,
+      displayPixels,
+      {
+        width: cw,
+        height: ch,
+        yaw,
+        pitch,
+        zoom,
+        hidden,
+        hideOuter,
+        pick: layer,
+        stride,
+        panX,
+        panY,
+      },
+      flat,
+      theme === "dark",
+    );
+
+  function sendDesktop(cmd: string) {
+    (
+      window as unknown as { ipc?: { postMessage?: (m: string) => void } }
+    ).ipc?.postMessage?.(cmd);
+  }
+
+  function toggleTheme() {
+    theme = theme === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("skin-theme", theme);
+  }
+
+  function togglePin() {
+    pinned = !pinned;
+    sendDesktop(pinned ? "pin:on" : "pin:off");
+  }
+
+  function toggleMini() {
+    mini = !mini;
+    if (mini) {
+      flat = false;
+      full = false;
+      pinned = true;
+    } else {
+      pinned = false;
+    }
+    sendDesktop(mini ? "mini:on" : "mini:off");
+  }
+
+  function isInteractive(target: EventTarget | null) {
+    return (
+      target instanceof Element &&
+      Boolean(target.closest("button, select, label, input, a, dialog"))
+    );
+  }
+
+  function startWindowDrag(e: PointerEvent) {
+    if (!hasDesktopIpc || e.button !== 0 || isInteractive(e.target)) return;
+    sendDesktop("win:drag");
+  }
+
+  function handleTitleDblClick(e: MouseEvent) {
+    if (!hasDesktopIpc || mini || isInteractive(e.target)) return;
+    sendDesktop("win:maximize");
+  }
+
+  function downloadPng() {
+    if (!m) return;
+    if (!report.valid) {
+      tell("Ana katmanda saydam piksel var");
+      return;
+    }
+    const a = document.createElement("a");
+    a.href = `/download/${m.id}/${m.revision}`;
+    a.download = `skin-${m.id}-${m.model}-v${m.revision}.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  async function copyColor(hexCode: string) {
+    try {
+      await navigator.clipboard.writeText(hexCode);
+      tell(`Renk kopyalandı: ${hexCode}`);
+    } catch {
+      tell(hexCode);
+    }
+  }
+
+  async function toggleCompare() {
+    if (!m?.undo) return;
+    if (comparing) {
+      comparing = false;
+      return;
+    }
+    try {
+      const res: { pixels: number[] | null } = await api(
+        "/api/" + m.id + "/prev",
+      );
+      if (!res.pixels) {
+        tell("Karşılaştırılacak önceki sürüm yok");
+        return;
+      }
+      prevPixels = new Uint8ClampedArray(res.pixels);
+      comparing = true;
+    } catch {
+      tell("Önceki sürüm okunamadı");
+    }
+  }
+
+  function tell(t: string) {
+    msg = t;
+    clearTimeout(notice);
+    notice = setTimeout(() => (msg = ""), 3400);
+  }
+
+  async function api(url = "/api", data?: object) {
+    const res = await fetch(
+      url,
+      data
+        ? {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(data),
+          }
+        : {},
+    );
+    const json = await res.json();
+    if (!res.ok) throw Error(json.error);
+    return json;
+  }
+
+  async function load(id: number, resetView = false) {
+    const ticket = ++epoch;
+    const {
+      pixels,
+      stack: raw,
+      ...meta
+    }: DocumentData & {
+      stack: (Omit<Sheet, "pixels"> & { pixels: string })[];
+    } = await api("/api/" + id);
+    if (ticket !== epoch || drag) return;
+    m = meta;
+    p = new Uint8ClampedArray(pixels);
+    comparing = false;
+    prevPixels = null;
+    stack = raw.map((s) => ({
+      ...s,
+      pixels: Uint8ClampedArray.from(atob(s.pixels), (ch) => ch.charCodeAt(0)),
+    }));
+    if (resetView) {
+      flat = false;
+      hidden = [];
+      hideOuter = false;
+      part = "head";
+      face = "front";
+      layer = "base";
+      reset();
+    }
+    localStorage.setItem("skin-id", String(id));
+  }
+
+  async function applyEntries(entries: Meta[], source: "init" | "ui" | "agent") {
+    if (drag) return;
+    projects = entries;
+    offline = false;
+    const active =
+      entries.find(
+        (a) => a.id === (m?.id ?? Number(localStorage.getItem("skin-id"))),
+      ) ?? entries[0];
+    if (!active) return;
+    const isNewFromAgent =
+      source === "agent" &&
+      m &&
+      entries[0] &&
+      entries[0].id > m.id &&
+      !entries.some((e) => e.id === m!.id && e.revision !== m!.revision);
+    const target = isNewFromAgent ? entries[0] : active;
+    if (!m || target.id !== m.id || target.revision !== m.revision) {
+      const changed = !!m;
+      await load(target.id, Boolean(isNewFromAgent));
+      if (changed && source === "agent") {
+        tell(
+          isNewFromAgent
+            ? `Yeni skin: ${target.name}`
+            : `Güncellendi · Sürüm ${target.revision}`,
+        );
+      }
+    }
+  }
+
+  async function sync() {
+    if (drag) return;
+    const ticket = epoch;
+    try {
+      const entries: Meta[] = await api();
+      if (ticket !== epoch || drag) return;
+      await applyEntries(entries, "init");
+    } catch {
+      offline = true;
+    }
+  }
+
+  function reset() {
+    yaw = -0.48;
+    pitch = 0.18;
+    zoom = 1;
+    panX = panY = 0;
+    playing = false;
+    stride = 0;
+  }
+
+  function locate(e: PointerEvent) {
+    const el = e.currentTarget as HTMLCanvasElement,
+      b = el.getBoundingClientRect();
+    const x = (e.clientX - b.left) / b.width,
+      y = (e.clientY - b.top) / b.height;
+    if (x < 0 || x >= 1 || y < 0 || y >= 1) return;
+    return hit?.(Math.floor(x * cw), Math.floor(y * ch), true);
+  }
+
+  function start(e: PointerEvent) {
+    if (!m || drag) return;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    drag = {
+      x: e.clientX,
+      y: e.clientY,
+      startX: e.clientX,
+      startY: e.clientY,
+      id: e.pointerId,
+      mode: flat || e.shiftKey || e.button === 1 || e.button === 2 ? "pan" : "rotate",
+    };
+  }
+
+  function move(e: PointerEvent) {
+    if (!drag || drag.id !== e.pointerId) return;
+    const dx = e.clientX - drag.x,
+      dy = e.clientY - drag.y;
+    if (drag.mode === "rotate") {
+      yaw += dx * 0.012;
+      pitch = Math.min(Math.PI / 2, Math.max(-Math.PI / 2, pitch + dy * 0.012));
+    } else {
+      panX += dx;
+      panY += dy;
+    }
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+  }
+
+  function end(e: PointerEvent) {
+    if (!drag || e.pointerId !== drag.id) return;
+    const moved = Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY);
+    if (moved < 5) {
+      const h = locate(e);
+      if (h) {
+        part = h.r.part;
+        face = h.r.face;
+        layer = h.r.layer;
+      }
+    }
+    drag = undefined;
+  }
+
+  function key(e: KeyboardEvent) {
+    if (e.code === "Escape") full = false;
+  }
+
+  function changeZoom(d: number) {
+    zoom = Math.max(0.5, Math.min(4, Math.round((zoom + d) * 10) / 10));
+  }
+
+  onMount(() => {
+    const win = window as unknown as {
+      __setMaximized?: (v: boolean) => void;
+      __onDownloadDone?: (ok: boolean, file: string) => void;
+    };
+    win.__setMaximized = (v: boolean) => {
+      maximized = v;
+    };
+    win.__onDownloadDone = (ok: boolean, file: string) => {
+      tell(ok ? `Kaydedildi: ${file}` : "PNG kaydedilemedi");
+    };
+
+    sync();
+    const es = new EventSource("/api/events");
+    es.onmessage = (ev) => {
+      try {
+        const data = JSON.parse(ev.data) as {
+          source: "init" | "ui" | "agent";
+          projects: Meta[];
+        };
+        void applyEntries(data.projects, data.source);
+      } catch {
+        // ignore malformed event
+      }
+    };
+    es.onerror = () => {
+      offline = true;
+    };
+    es.onopen = () => {
+      offline = false;
+    };
+    const walk = setInterval(
+      () => (stride = playing ? Math.sin(Date.now() / 205) * 0.58 : 0),
+      45,
+    );
+    return () => {
+      es.close();
+      clearInterval(walk);
+      delete win.__setMaximized;
+      delete win.__onDownloadDone;
+    };
+  });
+</script>
+
+<svelte:window on:keydown={key} />
+
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<header
+  class:mini
+  class:desktop={hasDesktopIpc}
+  on:pointerdown={startWindowDrag}
+  on:dblclick={handleTitleDblClick}
+>
+  <div class="brand">
+    <svg
+      width="22"
+      height="24"
+      viewBox="0 0 34 36"
+      fill="none"
+      aria-hidden="true"
+      ><path d="M17 0 33 9 17 18 1 9Z" fill="#a88aff" /><path
+        d="M1 11 16 19.5V36L1 27Z"
+        fill="#7649ed"
+      /><path d="M18 19.5 33 11V27L18 36Z" fill="#5030ba" /><path
+        d="M6 17 10 19V23L6 21ZM23 21 28 18V23L23 26Z"
+        fill="white"
+      /></svg
+    >{#if !mini}<span>Skin Studio</span>{/if}
+  </div>
+  <div class="divider"></div>
+  <label class="project"
+    ><span class="project-name">{m?.name ?? "Yükleniyor…"}</span>
+    <ChevronDown size={14} /><select
+      aria-label="Proje seç"
+      value={m?.id}
+      on:change={(e) => load(Number(e.currentTarget.value), true)}
+      >{#each projects as s}<option value={s.id}>{s.name} · #{s.id}</option
+        >{/each}</select
+    ></label
+  >
+  <div class="spacer"></div>
+  {#if !mini}
+    <Agents />
+    <button
+      class:on={comparing}
+      title="Önceki sürümle kıyasla"
+      disabled={!m?.undo}
+      on:click={toggleCompare}><GitCompareArrows size={16} /></button
+    >
+    <button
+      class="primary action"
+      disabled={!m}
+      on:click={downloadPng}><Download size={14} />PNG indir</button
+    >
+    <div class="divider"></div>
+  {/if}
+  <button
+    title={theme === "dark" ? "Aydınlık tema" : "Karanlık tema"}
+    aria-label={theme === "dark" ? "Aydınlık tema" : "Karanlık tema"}
+    on:click={toggleTheme}
+    >{#if theme === "dark"}<Sun size={16} />{:else}<Moon size={16} />{/if}</button
+  >
+  {#if hasDesktopIpc}
+    <button
+      class:on={pinned}
+      title={pinned ? "Üstte tutmayı kapat" : "Her zaman üstte tut"}
+      on:click={togglePin}
+      >{#if pinned}<Pin size={15} />{:else}<PinOff size={15} />{/if}</button
+    >
+    <button
+      class:on={mini}
+      title={mini ? "Normal pencereye dön" : "Mini önizleme modu"}
+      on:click={toggleMini}><PictureInPicture2 size={15} /></button
+    >
+    <div class="divider win-sep"></div>
+    <div class="win-controls">
+      <button
+        class="win-btn"
+        title="Küçült"
+        aria-label="Küçült"
+        on:click={() => sendDesktop("win:minimize")}><Minus size={14} /></button
+      >
+      {#if !mini}
+        <button
+          class="win-btn"
+          title={maximized ? "Önceki boyut" : "Ekranı kapla"}
+          aria-label={maximized ? "Önceki boyut" : "Ekranı kapla"}
+          on:click={() => sendDesktop("win:maximize")}
+          >{#if maximized}<Copy size={12} />{:else}<Square size={12} />{/if}</button
+        >
+      {/if}
+      <button
+        class="win-btn win-close"
+        title="Kapat"
+        aria-label="Kapat"
+        on:click={() => sendDesktop("win:close")}><X size={15} /></button
+      >
+    </div>
+  {/if}
+</header>
+
+<main class:full class:mini>
+  {#if !mini}
+    <aside class="left">
+      <Sheets {stack} />
+      <hr />
+      <h2>
+        Parçalar
+        <button
+          title="Dış katmanı göster / gizle"
+          on:click={() => {
+            hideOuter = !hideOuter;
+            if (hideOuter) layer = "base";
+          }}
+          >{#if hideOuter}<EyeOff size={15} />{:else}<Eye size={15} />{/if}</button
+        >
+      </h2>
+      {#each parts as key}
+        {@const off = hidden.includes(key)}
+        {@const locked = m?.locks.includes(key)}
+        <div class="part" class:on={part === key} class:off>
+          <button
+            class="choose"
+            on:click={() => {
+              part = key;
+              face = "front";
+            }}
+            ><span
+              ><canvas
+                use:preview={{
+                  p: displayPixels,
+                  r: rect(m?.model ?? "classic", {
+                    part: key,
+                    face: "front",
+                    layer: "base",
+                  }),
+                  dark: theme === "dark",
+                }}
+              ></canvas></span
+            >{names[key]}</button
+          >
+          {#if locked}
+            <span class="lock-badge" title="Kilitli bölüm"><Lock size={13} /></span>
+          {/if}
+          <button
+            title={names[key] + " görünürlüğü"}
+            on:click={() =>
+              (hidden = off
+                ? hidden.filter((k) => k !== key)
+                : [...hidden, key])}
+            >{#if off}<EyeOff size={15} />{:else}<Eye size={15} />{/if}</button
+          >
+        </div>
+      {/each}
+      <hr />
+      <h2>
+        Yüzey
+        <div class="face-controls">
+          <select aria-label="Katman" bind:value={layer}>
+            <option value="base">Ana</option>
+            <option value="outer" disabled={hideOuter}>Dış</option>
+          </select>
+          <select aria-label="Yüzey" bind:value={face}>
+            {#each faces as f}<option value={f}>{sides[f]}</option>{/each}
+          </select>
+        </div>
+      </h2>
+      <div class="detail">
+        <canvas
+          aria-label="Yüzey önizlemesi"
+          use:preview={{ p: displayPixels, r, grid: true, dark: theme === "dark" }}
+        ></canvas>
+      </div>
+      <div class="caption">{names[part]} · {sides[face]} <span>{r.w} × {r.h} px</span></div>
+      {#if report.palette.length}
+        <hr />
+        <h2>
+          Palet <span class="count">{report.palette.length}</span>
+        </h2>
+        <div class="palette">
+          {#each report.palette.slice(0, 18) as entry}
+            {@const hexCode = entry.color.slice(0, 7)}
+            <button
+              class="swatch"
+              style:background={hexCode}
+              title={hexCode}
+              aria-label={hexCode}
+              on:click={() => copyColor(hexCode)}
+            ></button>
+          {/each}
+        </div>
+      {/if}
+    </aside>
+  {/if}
+
+  <section class="stage" class:flat>
+    <div class="pattern"></div>
+    {#if comparing}
+      <div class="compare-badge">Önceki sürüm gösteriliyor</div>
+    {/if}
+    {#if !flat && !hidden.includes("leftLeg") && zoom === 1 && pitch < 0.45 && pitch > -0.45 && !panX && !panY}
+      <div
+        class="shadow"
+        style:top={ch / 0.84 / 2 + Math.min(cw / 25, ch / 37) * 16 + "px"}
+      ></div>
+    {/if}
+    <canvas
+      aria-label="Skin çalışma alanı"
+      class="viewport"
+      bind:this={canvas}
+      bind:clientWidth={cw}
+      bind:clientHeight={ch}
+      on:pointerdown={start}
+      on:pointermove={move}
+      on:pointerup={end}
+      on:pointercancel={end}
+      on:contextmenu|preventDefault
+      on:wheel|preventDefault={(e) => changeZoom(e.deltaY > 0 ? -0.1 : 0.1)}
+    ></canvas>
+
+    <div class="views float quick-angles">
+      <button
+        class:on={!flat}
+        title="3B Model"
+        on:click={() => {
+          flat = false;
+          reset();
+        }}><Box size={14} />3B</button
+      >
+      <button
+        class:on={flat}
+        title="2B Harita"
+        on:click={() => {
+          flat = true;
+          reset();
+        }}><Grid2X2 size={14} />2B</button
+      >
+      {#if !mini}
+        <div class="divider"></div>
+        {#each [["Ön", 0], ["Arka", Math.PI], ["Sağ", Math.PI / 2], ["Sol", -Math.PI / 2]] as a}
+          <button
+            class:on={!flat && yaw === a[1] && !pitch}
+            on:click={() => {
+              flat = false;
+              reset();
+              yaw = +a[1];
+              pitch = 0;
+            }}>{a[0]}</button
+          >
+        {/each}
+        <div class="divider"></div>
+        <button
+          class:on={hideOuter}
+          title="Dış katmanı göster / gizle"
+          on:click={() => {
+            hideOuter = !hideOuter;
+            if (hideOuter) layer = "base";
+          }}
+          >{#if hideOuter}<EyeOff size={14} />{:else}<Layers size={14} />{/if}Dış</button
+        >
+      {/if}
+    </div>
+
+    {#if !mini}
+      <button
+        class="expand float"
+        title="Çalışma alanını genişlet"
+        on:click={() => (full = !full)}
+        >{#if full}<Minimize size={16} />{:else}<Maximize size={16} />{/if}</button
+      >
+    {/if}
+
+    <div class="zoom float">
+      {#if !flat}
+        <button
+          title="Yürüme önizlemesi"
+          class:on={playing}
+          on:click={() => (playing = !playing)}
+          >{#if playing}<Pause size={16} />{:else}<Play size={16} />{/if}</button
+        >
+        <div class="divider"></div>
+      {/if}
+      <button title="Uzaklaştır" on:click={() => changeZoom(-0.1)}
+        ><ZoomOut size={16} /></button
+      >
+      <button title="Gerçek boyut" on:click={() => (zoom = 1)}
+        >{Math.round(zoom * 100)}%</button
+      >
+      <button title="Yakınlaştır" on:click={() => changeZoom(0.1)}
+        ><ZoomIn size={16} /></button
+      >
+      <div class="divider"></div>
+      <button title="Görünümü sıfırla" on:click={reset}
+        ><RotateCcw size={15} /></button
+      >
+    </div>
+  </section>
+</main>
+
+<footer>
+  <span class:offline class="dot"></span>{offline ? "Bağlantı kesildi" : "Bağlı"}
+  <div class="divider"></div>
+  {m?.model === "slim" ? "Slim" : "Classic"} · 64 × 64 px
+  {#if !mini}
+    <div class="spacer"></div>
+    <span class="help"
+      ><MousePointer2 size={13} />Sürükle: döndür · Tekerlek: yakınlaştır</span
+    >
+  {/if}
+  <div class="spacer"></div>
+  {#if m}<Check size={14} /> Sürüm {m.revision}{/if}
+</footer>
+
+{#if msg}<div class="toast" role="status">{msg}</div>{/if}

@@ -1,0 +1,358 @@
+import {
+  existsSync,
+  readFileSync,
+  writeFileSync,
+  mkdirSync,
+  renameSync,
+  unlinkSync,
+  lstatSync,
+  closeSync,
+  openSync,
+} from "node:fs";
+import { join, resolve, dirname, delimiter } from "node:path";
+import { homedir } from "node:os";
+import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import { parse as toml } from "smol-toml";
+import {
+  parseTree,
+  findNodeAtLocation,
+  getNodeValue,
+  modify,
+  applyEdits,
+  type ParseError,
+  type Node as JsonNode,
+} from "jsonc-parser";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+
+export const agentIds = ["codex", "claude", "antigravity", "cursor"] as const;
+export type Agent = (typeof agentIds)[number];
+export const actions = ["status", "connect", "test", "remove"] as const;
+export type Action = (typeof actions)[number];
+const server = "skin-studio";
+const portable = (s: string) => s.replaceAll("\\", "/");
+const root = resolve(import.meta.dirname, "..");
+const suffix = import.meta.filename.endsWith(".ts") ? "ts" : "mjs";
+const executable = portable(process.execPath);
+const script = portable(join(root, "src", "mcp." + suffix));
+const helper = portable(join(root, "src", "connect." + suffix));
+const data = resolve(process.env.SKIN_STUDIO_DATA || join(root, "studio-data"));
+const custom = data !== resolve(root, "studio-data");
+const command = {
+  command: executable,
+  args: [script],
+  ...(custom ? { env: { SKIN_STUDIO_DATA: portable(data) } } : {}),
+};
+const quote = (s: string) => "'" + s.replaceAll("'", "''") + "'";
+const profile = process.env.SKIN_STUDIO_PROFILE;
+const home = profile ? resolve(profile) : homedir();
+const codexHome = (!profile && process.env.CODEX_HOME) || join(home, ".codex");
+const claudeDir = !profile && process.env.CLAUDE_CONFIG_DIR;
+const clients = {
+  codex: {
+    label: "Codex",
+    file: join(codexHome, "config.toml"),
+    folder: codexHome,
+    bin: "codex",
+  },
+  claude: {
+    label: "Claude Code",
+    file: claudeDir
+      ? join(claudeDir, ".claude.json")
+      : join(home, ".claude.json"),
+    folder: claudeDir || join(home, ".claude"),
+    bin: "claude",
+  },
+  antigravity: {
+    label: "Antigravity",
+    file: join(home, ".gemini", "config", "mcp_config.json"),
+    folder: join(home, ".gemini", "antigravity"),
+    bin: "agy",
+  },
+  cursor: {
+    label: "Cursor",
+    file: join(home, ".cursor", "mcp.json"),
+    folder: join(home, ".cursor"),
+    bin: "cursor",
+  },
+};
+const block = [
+  "# Skin Studio MCP begin",
+  "[mcp_servers.skin-studio]",
+  "command = " + JSON.stringify(executable),
+  "args = " + JSON.stringify([script]),
+  ...(custom
+    ? ["env = { SKIN_STUDIO_DATA = " + JSON.stringify(portable(data)) + " }"]
+    : []),
+  "# Skin Studio MCP end",
+].join("\n");
+function detected(agent: Agent) {
+  const c = clients[agent];
+  if (existsSync(c.folder) && !profile) return true;
+  if (profile) return false;
+  const folders = (process.env.PATH || "").split(delimiter).filter(Boolean);
+  return folders.some((d) =>
+    [".exe", ".cmd", ".ps1", ""].some((ext) =>
+      existsSync(join(d, c.bin + ext)),
+    ),
+  );
+}
+class ConfigError extends Error {}
+function reject(): never {
+  throw new ConfigError("Ayar biçimi okunamadı. Dosya korunuyor.");
+}
+function obj(n: JsonNode | undefined) {
+  if (!n || n.type !== "object") reject();
+  const names = n.children?.map((c) => c.children?.[0]?.value) || [];
+  if (new Set(names).size !== names.length) reject();
+}
+function parse(source: string, agent: Agent) {
+  if (agent === "codex") {
+    const parsed = toml(source);
+    const list = parsed.mcp_servers;
+    if (
+      list !== undefined &&
+      (!list || typeof list !== "object" || Array.isArray(list))
+    )
+      reject();
+    return parsed as Record<string, unknown>;
+  }
+  const errors: ParseError[] = [];
+  const tree = parseTree(source, errors, {
+    allowTrailingComma: agent !== "claude",
+    disallowComments: agent === "claude",
+  });
+  if (errors.length || !tree) reject();
+  obj(tree);
+  const section = findNodeAtLocation(tree, ["mcpServers"]);
+  if (section) {
+    obj(section);
+    const entry = findNodeAtLocation(section, [server]);
+    if (entry && entry.type === "object") obj(entry);
+  }
+  return getNodeValue(tree) as Record<string, unknown>;
+}
+function expected(agent: Agent) {
+  return agent === "claude" ? { type: "stdio", ...command } : command;
+}
+function read(file: string) {
+  try {
+    const info = lstatSync(file);
+    if (info.isSymbolicLink() || !info.isFile() || info.nlink !== 1)
+      throw new ConfigError("Bağlantılı ayar dosyası otomatik düzenlenemiyor.");
+    const raw = readFileSync(file, "utf8");
+    if (raw.includes("\uFFFD") || (!raw.trim() && !file.endsWith(".toml")))
+      reject();
+    return raw;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw e;
+  }
+}
+function inspect(agent: Agent, raw: string | null) {
+  const source = raw?.replace(/^\uFEFF/, "") ?? (agent === "codex" ? "" : "{}");
+  const config = parse(source, agent);
+  const section = agent === "codex" ? "mcp_servers" : "mcpServers";
+  const group = config[section] as Record<string, unknown> | undefined;
+  const value = group?.[server];
+  const state =
+    value === undefined
+      ? "missing"
+      : isDeepStrictEqual(value, expected(agent), { skipPrototype: true })
+        ? "configured"
+        : "conflict";
+  return { source, config, section, state } as const;
+}
+function edit(agent: Agent, raw: string | null, remove: boolean) {
+  const { source, section, config, state } = inspect(agent, raw);
+  if (state === "conflict")
+    throw new ConfigError(
+      "Aynı adla farklı bir kayıt var. Mevcut ayar korunuyor.",
+    );
+  if ((state === "missing") === remove) return raw;
+  const eol = source.includes("\r\n") ? "\r\n" : "\n";
+  let output: string;
+  if (agent === "codex") {
+    const tag = block.replaceAll("\n", eol);
+    if (remove) {
+      const at = source.indexOf(tag);
+      if (at === -1 || source.lastIndexOf(tag) !== at)
+        throw new ConfigError(
+          "Codex kaydı elle değiştirilmiş. Otomatik kaldırılmadı.",
+        );
+      const end = at + tag.length;
+      output = source.slice(0, at) + source.slice(end).replace(/^\r?\n/, "");
+    } else
+      output =
+        source + (source && !source.endsWith("\n") ? eol : "") + tag + eol;
+  } else {
+    output = applyEdits(
+      source,
+      modify(
+        source,
+        [section, server],
+        remove ? undefined : expected(agent),
+        {},
+      ),
+    );
+  }
+  const after = inspect(agent, output);
+  if (after.state !== (remove ? "missing" : "configured")) reject();
+  // Compare every other setting before replacing the file, including foreign MCP records.
+  for (const doc of [config, after.config]) {
+    const list = doc[section] as Record<string, unknown> | undefined;
+    if (list) {
+      delete list[server];
+      if (!Object.keys(list).length) delete doc[section];
+    }
+  }
+  if (!isDeepStrictEqual(config, after.config)) reject();
+  return (raw?.startsWith("\uFEFF") ? "\uFEFF" : "") + output;
+}
+function mutate(agent: Agent, remove: boolean) {
+  const file = clients[agent].file;
+  if (remove && !existsSync(file)) return false;
+  mkdirSync(dirname(file), { recursive: true });
+  const lock = file + ".skin-studio.lock";
+  const descriptor = openSync(lock, "wx", 0o600);
+  try {
+    const raw = read(file);
+    const result = edit(agent, raw, remove);
+    if (result === null || result === raw) return false;
+    const tmp = file + "." + randomUUID() + ".tmp";
+    try {
+      writeFileSync(tmp, result, { flag: "wx", mode: 0o600 });
+      if (read(file) !== raw)
+        throw new ConfigError("Ayar dosyası değişti. Tekrar dene.");
+      renameSync(tmp, file);
+    } finally {
+      if (existsSync(tmp)) unlinkSync(tmp);
+    }
+    return true;
+  } finally {
+    closeSync(descriptor);
+    unlinkSync(lock);
+  }
+}
+function safeError(e: unknown) {
+  if (e instanceof ConfigError) return e.message;
+  if ((e as NodeJS.ErrnoException).code === "EEXIST")
+    return "Başka bir bağlantı işlemi sürüyor.";
+  if (
+    ["EACCES", "EPERM", "EBUSY"].includes(
+      (e as NodeJS.ErrnoException).code ?? "",
+    )
+  )
+    return "Ayar dosyasına erişilemiyor. İzinleri kontrol et.";
+  return "Ayar okunamadı veya doğrulanamadı. Dosya korunuyor.";
+}
+export function status(agent: Agent) {
+  const c = clients[agent];
+  const cmd =
+    (custom ? "$env:SKIN_STUDIO_DATA=" + quote(data) + "; " : "") +
+    "& " +
+    quote(executable) +
+    " " +
+    quote(helper) +
+    " connect " +
+    agent;
+  const prompt =
+    "Skin Studio’yu " +
+    c.label +
+    " için kullanıcı düzeyinde MCP sunucusu olarak bağla. PowerShell’de şu komutu çalıştır:\n" +
+    cmd +
+    "\nKomut sunucuyu test eder. Çakışma varsa kaydı değiştirmeden bana bildir. Gerekirse yeniden başlatma veya izin adımını açıkla. skin-studio araçları görünüyorsa list_projects çağırarak doğrula.";
+  const common = { agent, label: c.label, detected: detected(agent), prompt };
+  try {
+    return {
+      ...common,
+      state: inspect(agent, read(c.file)).state,
+      message: "",
+    };
+  } catch (e) {
+    return { ...common, state: "error" as const, message: safeError(e) };
+  }
+}
+export function overview() {
+  return {
+    agents: agentIds.map(status),
+    json: JSON.stringify({ mcpServers: { [server]: command } }, null, 2),
+  };
+}
+async function probe() {
+  // Test only the bundled executable and entry point. Never execute commands from a user's config.
+  const client = new Client({ name: "skin-studio-check", version: "0.3.0" });
+  const transport = new StdioClientTransport({ ...command, stderr: "ignore" });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  try {
+    await client.connect(transport, {
+      signal: controller.signal,
+      timeout: 10000,
+    });
+    const tools = await client.listTools(
+      {},
+      { signal: controller.signal, timeout: 5000 },
+    );
+    if (
+      !["list_projects", "render_skin", "export_skin"].every((name) =>
+        tools.tools.some((t) => t.name === name),
+      )
+    )
+      throw Error();
+    const sample = await client.callTool(
+      { name: "list_projects", arguments: {} },
+      undefined,
+      { signal: controller.signal, timeout: 5000 },
+    );
+    if (sample.isError) throw Error();
+    return tools.tools.length;
+  } catch {
+    throw new ConfigError(
+      "Skin Studio MCP başlatılamadı. Uygulama dosyalarını ve veri klasörünü kontrol et.",
+    );
+  } finally {
+    clearTimeout(timer);
+    await client.close().catch(() => {});
+  }
+}
+export async function manage(agent: Agent, action: Action) {
+  try {
+    const s = status(agent);
+    if (action === "status") return { ...s, ok: s.state !== "error" };
+    if (s.state === "error") throw new ConfigError(s.message);
+    if (s.state === "conflict")
+      throw new ConfigError(
+        "skin-studio adı başka bir yapılandırmaya ait. Mevcut kayıt korundu.",
+      );
+    if (action === "remove") {
+      const changed = mutate(agent, true);
+      return {
+        ...status(agent),
+        ok: true,
+        message: changed
+          ? "Kayıt kaldırıldı. İstemciyi yeniden başlat."
+          : "Kayıt zaten yok.",
+      };
+    }
+    if (action === "test" && s.state !== "configured")
+      throw new ConfigError("Önce bağlantıyı ekle.");
+    const count = await probe();
+    const changed = action === "connect" && mutate(agent, false);
+    const updated = status(agent);
+    if (updated.state !== "configured")
+      throw new ConfigError("Kayıt doğrulanamadı. Ayarları yenile.");
+    return {
+      ...updated,
+      ok: true,
+      tools: count,
+      message:
+        (changed ? "Kayıt eklendi. " : "Kayıt doğrulandı. ") +
+        count +
+        " MCP aracı bulundu, proje listesi okundu.",
+    };
+  } catch (e) {
+    return { agent, ok: false, message: safeError(e) };
+  }
+}

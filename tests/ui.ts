@@ -1,0 +1,171 @@
+import { chromium } from "playwright-core";
+import { execFileSync, spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { once } from "node:events";
+import assert from "node:assert/strict";
+mkdirSync("test-output", { recursive: true });
+const env = {
+  ...process.env,
+  SKIN_STUDIO_DATA: mkdtempSync(resolve("test-output", "ui-")),
+  SKIN_PORT: "37165",
+  SKIN_STUDIO_PROFILE: mkdtempSync(resolve("test-output/ui-profile-")),
+};
+const server = spawn(process.execPath, ["src/web.ts"], {
+  env,
+  stdio: ["ignore", "pipe", "inherit"],
+});
+const url = "http://127.0.0.1:37165";
+let browser;
+try {
+  await once(server.stdout, "data");
+  browser = await chromium.launch({ channel: "msedge", headless: true });
+  const page = await browser.newPage({
+    viewport: { width: 1366, height: 820 },
+  });
+  const errors: string[] = [];
+  page.on("pageerror", (e) => {
+    errors.push(e.message);
+    console.error(e);
+  });
+  page.on("console", (m) => {
+    if (m.type() === "error") console.error(m.text());
+  });
+  page.setDefaultTimeout(5000);
+  await page.goto(url);
+  await page.getByText("Sürüm 1").waitFor();
+  await page.evaluate(() => document.fonts.ready);
+
+  // Verify AI slop and edit controls are absent
+  assert.equal(await page.getByText("Canlı vitrin").count(), 0);
+  assert.equal(await page.getByRole("button", { name: "İnce ayar" }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "İçe aktar" }).count(), 0);
+
+  await page.screenshot({ path: "test-output/studio-light.png" });
+
+  // Verify dark / light theme toggle
+  const btn = (name: string) => page.getByRole("button", { name, exact: true });
+  const rev = (v: number) =>
+    page.locator("footer").getByText("Sürüm " + v).waitFor();
+
+  const initialTheme = await page.evaluate(
+    () => document.documentElement.dataset.theme,
+  );
+  await page
+    .getByRole("button", {
+      name: initialTheme === "dark" ? "Aydınlık tema" : "Karanlık tema",
+    })
+    .click();
+  const nextTheme = await page.evaluate(
+    () => document.documentElement.dataset.theme,
+  );
+  assert.notEqual(nextTheme, initialTheme);
+  await page.screenshot({ path: "test-output/studio-dark.png" });
+
+  // Verify web API rejects skin mutations (read-only enforcement)
+  const mutateRes = await page.evaluate(async () => {
+    const r = await fetch("/api", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cmd: "history", id: 1, revision: 1, action: "undo" }),
+    });
+    return r.status;
+  });
+  assert.equal(mutateRes, 400);
+
+  // Verify Agents modal
+  await page.evaluate(() => {
+    let text = "";
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (value: string) => {
+          text = value;
+        },
+        readText: async () => text,
+      },
+    });
+  });
+  await btn("Ajan bağlantıları").click();
+  await btn("Antigravity bağla").click();
+  await page.getByText(/Kayıt eklendi.*15 MCP/).waitFor();
+  await btn("Antigravity bağlantısını test et").click();
+  await page.getByText(/Kayıt doğrulandı.*15 MCP/).waitFor();
+  await page.screenshot({ path: "test-output/agents.png" });
+  assert.equal(
+    await page
+      .locator("dialog[open]")
+      .evaluate((el) => el.scrollWidth <= el.clientWidth),
+    true,
+  );
+  await btn("Talimatı kopyala").click();
+  await page.getByText(/Bağlantı talimatı kopyalandı/).waitFor();
+  assert.match(
+    await page.evaluate(() => navigator.clipboard.readText()),
+    /connect antigravity/,
+  );
+  await btn("Diğer MCP istemcileri için JSON kopyala").click();
+  await page.getByText(/MCP yapılandırması kopyalandı/).waitFor();
+  assert.match(
+    JSON.parse(await page.evaluate(() => navigator.clipboard.readText()))
+      .mcpServers["skin-studio"].args[0],
+    /mcp.ts$/,
+  );
+  await btn("Antigravity bağlantısını kaldır").click();
+  await page.getByText(/Kayıt kaldırıldı/).waitFor();
+  await btn("Bağlantı penceresini kapat").click();
+
+  // Verify MCP agent edit syncs live via SSE and read-only compare works
+  const call = (name: string, args: object) =>
+    JSON.parse(
+      execFileSync(process.execPath, ["cli.mjs", name, JSON.stringify(args)], {
+        env,
+        encoding: "utf8",
+      }),
+    );
+  call("apply_operations", {
+    id: 1,
+    revision: 1,
+    operations: [
+      {
+        op: "fill",
+        part: "head",
+        face: "front",
+        layer: "outer",
+        color: "#aa2233",
+      },
+    ],
+  });
+  await rev(2);
+  await page.getByTitle("#aa2233").waitFor();
+
+  await btn("Önceki sürümle kıyasla").click();
+  await page.getByText("Önceki sürüm gösteriliyor").waitFor();
+  await btn("Önceki sürümle kıyasla").click();
+
+  // Verify 2B atlas view
+  await btn("2B").click();
+  await page.screenshot({ path: "test-output/atlas.png" });
+
+  // Verify PNG download works and produces a valid PNG file
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    btn("PNG indir").click(),
+  ]);
+  const f = await download.path();
+  assert.ok(f);
+  const bytes = readFileSync(f!);
+  assert.deepEqual([...bytes.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47]);
+
+  // Verify responsive mobile layout
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: "test-output/mobile.png", fullPage: true });
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+    390,
+  );
+  assert.deepEqual(errors, []);
+  console.log("UI OK");
+} finally {
+  await browser?.close();
+  server.kill();
+}

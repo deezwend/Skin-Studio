@@ -160,23 +160,7 @@ try {
 } finally {
   await check.close();
 }
-const credential = (action, input = "") =>
-  execFileSync(join(dir, "Skin Studio.exe"), ["--credential", action], {
-    input,
-    encoding: "utf8",
-    windowsHide: true,
-    timeout: 5000,
-    env: { ...process.env, SKIN_STUDIO_PROFILE: profile },
-  });
-try {
-  credential("write", "isolated-dummy");
-  assert.equal(credential("status"), "1");
-  assert.equal(credential("read"), "isolated-dummy");
-} finally {
-  credential("forget");
-}
-assert.equal(credential("status"), "");
-console.log("Reinstall, data and isolated Windows credentials OK");
+console.log("Reinstall and data OK");
 run("pwsh.exe", [
   "-NoProfile",
   "-NonInteractive",

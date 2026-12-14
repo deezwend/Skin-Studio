@@ -30,7 +30,7 @@ Başlıktaki klasör simgesi **Proje yönetimi** ekranını açar.
 - **Geçmiş** bölümünde bir önizleme seçerek o adımı yeni projeye kopyala. Yeni düzenlemelerde son 100 geri alma adımı saklanır.
 - **Yedekler** bölümünden SQLite anlık görüntüsü al. Geri yüklemede yedekteki tüm projeler geçmişleriyle ayrı kopyalar olarak eklenir. Otomatik yedekler uygulama veya MCP çalışırken günlük alınır ve son 14 tanesi tutulur. Elle alınan, silme, aktarma ve yükseltme yedekleri ayrıca saklanır. Cihaz dışında da bir kopya bulundurmak için `backups`, `imports` ve `exports` klasörlerini kopyala.
 - **Uygulama** sekmesinde GitHub sürümlerini isteğe bağlı denetle. Uygun sürümü indirip aynı dizine kur. Yükleyici kayıtlara dokunmaz. Seçtiğin ajan bağlantılarını kurar.
-- Modeli sürükleyerek döndür, Shift ile kaydır, tekerlek ile yakınlaştır. MCP çizimleri ve katman değişiklikleri canlı izlenir. **MineSkin** ile yükleme isteğe bağlıdır. Kurulu masaüstü sürümünde anahtar Windows Kimlik Bilgileri Yöneticisi'nde tutulabilir.
+- Modeli sürükleyerek döndür, Shift ile kaydır, tekerlek ile yakınlaştır. MCP çizimleri ve katman değişiklikleri canlı izlenir. **MineSkin** ile yükleme isteğe bağlıdır. Varsayılan görünürlük **Liste dışı**. İstersen **Herkese açık** seçeneğini kullanabilirsin.
 
 ## Ajan bağlantıları
 

@@ -1,30 +1,5 @@
-import { execFileSync } from "node:child_process";
-import { join } from "node:path";
-import { root, custom } from "./paths.ts";
 import pkg from "../package.json" with { type: "json" };
 
-export const vault =
-  process.platform === "win32" &&
-  process.env.SKIN_DESKTOP === "1" &&
-  !custom &&
-  !process.env.MINESKIN_API_BASE;
-export function credential(
-  action: "status" | "write" | "read" | "forget",
-  key = "",
-) {
-  if (!vault) throw Error("Windows kimlik bilgileri deposu kullanılamıyor");
-  try {
-    return execFileSync(
-      join(root, "Skin Studio.exe"),
-      ["--credential", action],
-      { input: key, windowsHide: true, timeout: 5000, encoding: "utf8" },
-    );
-  } catch {
-    throw Error(
-      "MineSkin anahtarı için Windows Kimlik Bilgileri Yöneticisi açılamadı",
-    );
-  }
-}
 export function release(tag: string) {
   const latest = /^v?(\d+\.\d+\.\d+)$/.exec(tag)?.[1];
   if (!latest) throw Error("Yayın sürümü okunamadı");

@@ -65,10 +65,9 @@ test("MineSkin immediate 200 upload sends multipart fields and headers", async (
         name: "Mor Gece",
         variant: "slim",
         visibility: "unlisted",
-        apiKey: "secret-key",
         baseUrl,
       });
-      assert.equal(capturedAuth, "Bearer secret-key");
+      assert.equal(capturedAuth, undefined);
       assert.match(capturedUa ?? "", /SkinStudio/);
       assert.match(capturedBody, /name="variant"[\r\n]+slim/);
       assert.match(capturedBody, /name="visibility"[\r\n]+unlisted/);
@@ -96,6 +95,7 @@ test("MineSkin queued 202 response polls until completed", async () => {
   let polls = 0;
   await withMockServer(
     (req) => {
+      assert.equal(req.headers.authorization, undefined);
       if (req.method === "POST" && req.url === "/v2/queue") {
         return {
           status: 202,
@@ -183,7 +183,6 @@ test("MineSkin rate limit and auth errors surface readable Turkish messages", as
       status: 401,
       json: {
         success: false,
-        errors: [{ code: "invalid_key", message: "Invalid API key" }],
       },
     }),
     async (baseUrl) => {
@@ -193,10 +192,9 @@ test("MineSkin rate limit and auth errors surface readable Turkish messages", as
             png: Buffer.from([137, 80, 78, 71]),
             file: "skin.png",
             variant: "classic",
-            apiKey: "bad",
             baseUrl,
           }),
-        /yetkilendirme hatası.*Invalid API key/i,
+        /isteğini reddetti.*401/i,
       );
     },
   );

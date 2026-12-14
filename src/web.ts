@@ -1,4 +1,4 @@
-import { checkUpdates, credential, vault } from "./maintenance.ts";
+import { checkUpdates } from "./maintenance.ts";
 import { isThemeId } from "./themes.ts";
 import { name } from "./schema.ts";
 import pkg from "../package.json" with { type: "json" };
@@ -48,7 +48,6 @@ const commands = z.discriminatedUnion("cmd", [
   z.object({ cmd: z.literal("backup") }).strict(),
   z.object({ cmd: z.literal("restore"), file: z.string().max(120) }).strict(),
   z.object({ cmd: z.literal("updates") }).strict(),
-  z.object({ cmd: z.literal("key"), forget: z.boolean().optional() }).strict(),
   z.object({ cmd: z.literal("agents") }).strict(),
   z
     .object({
@@ -64,9 +63,6 @@ const commands = z.discriminatedUnion("cmd", [
       ...change,
       name: z.string().trim().max(48).optional(),
       visibility: z.enum(visibilities).default("unlisted"),
-      remember: z.boolean().optional(),
-      useSaved: z.boolean().optional(),
-      apiKey: z.string().trim().max(256).optional(),
     })
     .strict(),
 ]);
@@ -99,9 +95,6 @@ async function run(c: z.infer<typeof commands>) {
       return { count: db.restore(c.file) };
     case "updates":
       return checkUpdates();
-    case "key":
-      if (c.forget) credential("forget");
-      return { vault, saved: vault && Boolean(credential("status")) };
     case "agents":
       return overview();
     case "agent":
@@ -111,18 +104,13 @@ async function run(c: z.infer<typeof commands>) {
     case "mineskin_upload": {
       const s = db.get(c.id);
       const { png, file } = db.exported(c.id, c.revision);
-      const apiKey = c.apiKey || (c.useSaved ? credential("read") : undefined);
-      if (c.useSaved && !apiKey) throw Error("Kayıtlı anahtar bulunamadı");
-      const result = await uploadToMineSkin({
+      return uploadToMineSkin({
         png,
         file,
         name: c.name || s.name,
         variant: s.model,
         visibility: c.visibility,
-        apiKey,
       });
-      if (c.remember && c.apiKey) credential("write", c.apiKey);
-      return result;
     }
   }
 }

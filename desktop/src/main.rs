@@ -1,5 +1,4 @@
 #![windows_subsystem = "windows"]
-mod credential;
 use std::{
     env,
     ffi::c_void,
@@ -307,7 +306,6 @@ fn launch(smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
                 if target == "https://github.com/ysft1rt-art/Skin-Studio/releases/latest"
                     || target.starts_with("https://mineskin.org/")
                     || target.starts_with("https://minesk.in/")
-                    || target.starts_with("https://account.mineskin.org/")
                 {
                     let _ = proxy.send_event(UserAction::OpenUrl(target.to_string()));
                 }
@@ -471,12 +469,6 @@ fn launch(smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn main() {
-    if env::args().nth(1).as_deref() == Some("--credential") {
-        if credential::run(&env::args().nth(2).unwrap_or_default()).is_err() {
-            std::process::exit(1)
-        }
-        return;
-    }
     let smoke = env::args().any(|a| a == "--smoke-test");
     if let Err(error) = launch(smoke) {
         if !smoke {

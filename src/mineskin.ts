@@ -1,7 +1,7 @@
 import pkg from "../package.json" with { type: "json" };
 import type { Model } from "./skin.ts";
 
-export const visibilities = ["public", "unlisted", "private"] as const;
+export const visibilities = ["public", "unlisted"] as const;
 export type Visibility = (typeof visibilities)[number];
 
 export type MineSkinUploadOptions = {
@@ -10,7 +10,6 @@ export type MineSkinUploadOptions = {
   name?: string;
   variant: Model;
   visibility?: Visibility;
-  apiKey?: string;
   baseUrl?: string;
   pollIntervalMs?: number;
   maxPolls?: number;
@@ -66,7 +65,6 @@ function normalizeVisibility(
 ): Visibility {
   if (raw === "public" || raw === 0) return "public";
   if (raw === "unlisted" || raw === 1) return "unlisted";
-  if (raw === "private" || raw === 2) return "private";
   return fallback;
 }
 
@@ -77,9 +75,7 @@ function parseError(status: number, body: RawResponse | null): string {
       .filter(Boolean)
       .join("; ") || body?.error;
   if (status === 401 || status === 403) {
-    return details
-      ? `MineSkin yetkilendirme hatası: ${details}`
-      : "MineSkin API anahtarı geçersiz veya yetkisiz.";
+    return "MineSkin yükleme isteğini reddetti (HTTP " + status + ").";
   }
   if (status === 429) {
     const waitMs = body?.rateLimit?.next?.relative;
@@ -158,7 +154,6 @@ export async function uploadToMineSkin(
   ).replace(/\/+$/, "");
   const visibility: Visibility = options.visibility ?? "unlisted";
   const cleanName = (options.name ?? "").trim().slice(0, 48);
-  const apiKey = options.apiKey?.trim();
   const pollIntervalMs = options.pollIntervalMs ?? 1200;
   const maxPolls = options.maxPolls ?? 25;
 
@@ -174,7 +169,6 @@ export async function uploadToMineSkin(
     "User-Agent": USER_AGENT,
     Accept: "application/json",
   };
-  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
   let res: Response;
   try {

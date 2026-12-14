@@ -8,6 +8,7 @@ import { once } from "node:events";
 import assert from "node:assert/strict";
 mkdirSync("test-output", { recursive: true });
 const mockMineSkin = createServer((req, res) => {
+  assert.equal(req.headers.authorization, undefined);
   req.resume();
   res.writeHead(200, { "Content-Type": "application/json" });
   res.end(
@@ -220,6 +221,14 @@ try {
 
   // Verify MineSkin upload modal and end-to-end upload flow
   await btn("MineSkin'e yükle").click();
+  const uploadDialog = page.locator("dialog[open]");
+  assert.equal(await uploadDialog.locator('input[type="password"]').count(), 0);
+  assert.deepEqual(
+    await uploadDialog.locator("option").evaluateAll((items) =>
+      items.map((item) => item.getAttribute("value")),
+    ),
+    ["unlisted", "public"],
+  );
   await page
     .locator("dialog[open]")
     .getByRole("button", { name: "MineSkin'e yükle" })

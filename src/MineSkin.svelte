@@ -6,7 +6,6 @@
     Check,
     X,
     LoaderCircle,
-    KeyRound,
     AlertTriangle,
   } from "@lucide/svelte";
   import type { Meta } from "./skin.ts";
@@ -20,11 +19,6 @@
   let modal: HTMLDialogElement;
   let skinName = "";
   let visibility: Visibility = "unlisted";
-  let apiKey = "",
-    rememberKey = false,
-    saved = false,
-    vault = false;
-  let showKey = false;
   let uploading = false;
   let error = "";
   let result: MineSkinResult | null = null;
@@ -57,35 +51,11 @@
     }
   }
 
-  async function keyStatus(forget = false) {
-    try {
-      const r = await fetch("/api", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cmd: "key", forget }),
-      });
-      const result = await r.json();
-      if (!r.ok) throw Error(result.error);
-      vault = result.vault;
-      saved = result.saved;
-      if (forget) {
-        apiKey = "";
-        rememberKey = false;
-      }
-    } catch (e) {
-      error = e instanceof Error ? e.message : "Anahtar okunamadı";
-    }
-  }
-
   export function open() {
     if (!meta) return;
     skinName = meta.name.slice(0, 48);
     error = "";
     manual = "";
-    apiKey = "";
-    rememberKey = false;
-    showKey = false;
-    if (desktop) void keyStatus();
     modal.showModal();
   }
 
@@ -109,16 +79,11 @@
           revision: meta.revision,
           name: skinName.trim().slice(0, 48) || meta.name.slice(0, 48),
           visibility,
-          remember: rememberKey,
-          useSaved: saved && !apiKey.trim(),
-          ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
         }),
       });
       const json = (await res.json()) as MineSkinResult & { error?: string };
       if (!res.ok) throw Error(json.error || "MineSkin yüklemesi başarısız");
       result = json;
-      apiKey = "";
-      if (desktop) void keyStatus();
       onNotice(
         json.duplicate
           ? "MineSkin bağlantısı hazır (mevcut kayıt)"
@@ -190,56 +155,8 @@
       <select bind:value={visibility} disabled={uploading}>
         <option value="unlisted">Liste dışı (yalnızca bağlantıyla)</option>
         <option value="public">Herkese açık</option>
-        <option value="private">Gizli (API anahtarı gerektirir)</option>
       </select>
     </label>
-
-    <div class="key-box">
-      <div class="key-head">
-        <button
-          type="button"
-          class="link-btn"
-          on:click={() => (showKey = !showKey)}
-        >
-          <KeyRound size={13} />
-          {showKey
-            ? "API anahtarını gizle"
-            : saved
-              ? "Kayıtlı MineSkin anahtarı kullanılacak"
-              : "MineSkin API anahtarı (isteğe bağlı)"}
-        </button>
-        <button
-          type="button"
-          class="link-btn"
-          on:click={() => openExternal("https://account.mineskin.org/keys")}
-        >
-          Anahtar al <ExternalLink size={12} />
-        </button>
-      </div>
-      {#if showKey}
-        <input
-          type="password"
-          autocomplete="off"
-          bind:value={apiKey}
-          placeholder="Boş bırakılabilir · Daha yüksek hız limiti için yapıştır"
-          disabled={uploading}
-        />
-        {#if vault}<label class="remember">
-            <input
-              type="checkbox"
-              bind:checked={rememberKey}
-              disabled={uploading}
-            />
-            <span>Yeni anahtarı Windows’ta hatırla</span>
-          </label>{/if}
-        {#if saved}<button
-            class="action"
-            type="button"
-            disabled={uploading}
-            on:click={() => keyStatus(true)}>Kayıtlı anahtarı unut</button
-          >{/if}
-      {/if}
-    </div>
 
     <div class="submit-row">
       <button
@@ -438,8 +355,7 @@
     color: var(--text-soft);
   }
   .field input,
-  .field select,
-  .key-box input[type="password"] {
+  .field select {
     width: 100%;
     height: 34px;
     padding: 0 10px;
@@ -448,39 +364,6 @@
     background: var(--surface-2);
     color: var(--text);
     font-size: 13px;
-  }
-  .key-box {
-    display: grid;
-    gap: 8px;
-    padding: 10px 12px;
-    border-radius: 10px;
-    background: var(--surface-2);
-    border: 1px solid var(--line);
-  }
-  .key-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-  .link-btn {
-    width: auto;
-    height: auto;
-    padding: 4px 6px;
-    font-size: 12px;
-    white-space: nowrap;
-    color: var(--accent);
-  }
-  .remember {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 11px;
-    color: var(--muted);
-    cursor: pointer;
-  }
-  .remember input {
-    margin: 0;
   }
   .submit-row {
     display: flex;

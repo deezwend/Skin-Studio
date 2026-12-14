@@ -30,6 +30,7 @@
   } from "@lucide/svelte";
   import Sheets from "./Sheets.svelte";
   import Projects from "./Projects.svelte";
+  import type { UpdateStatus } from "./maintenance.ts";
   import Agents from "./Agents.svelte";
   import MineSkin from "./MineSkin.svelte";
   import { themes, isThemeId, isDarkTheme, type ThemeId } from "./themes.ts";
@@ -93,6 +94,10 @@
       : "light";
   let themeMenuOpen = false;
   let themeWrap: HTMLDivElement | undefined;
+  let update: UpdateStatus | undefined;
+  let resultShown = false;
+  let noticedVersion = "";
+  let readyNotified = "";
 
   const hasDesktopIpc =
     typeof window !== "undefined" &&
@@ -291,6 +296,46 @@
     const url = "https://github.com/ysft1rt-art/Skin-Studio/releases/latest";
     if (hasDesktopIpc) sendDesktop("open:" + url);
     else window.open(url, "_blank", "noopener,noreferrer");
+  }
+  function quitForUpdate() {
+    if (!hasDesktopIpc) return;
+    setTimeout(() => sendDesktop("win:close"), 600);
+  }
+  function applyUpdate(status: UpdateStatus) {
+    update = status;
+    if (status.lastResult && !resultShown) {
+      resultShown = true;
+      const result = status.lastResult;
+      tell(
+        result.ok
+          ? `Skin Studio v${result.version} sürümüne güncellendi`
+          : `Güncelleme kurulamadı: ${result.error ?? "bilinmeyen hata"}`,
+      );
+      void api("/api", { cmd: "update_ack" }).catch(() => {});
+    }
+    const latest = status.release?.latest;
+    if (
+      latest &&
+      status.release?.available &&
+      status.mode !== "manual" &&
+      status.download.state !== "ready" &&
+      latest !== noticedVersion
+    ) {
+      noticedVersion = latest;
+      tell(`Yeni sürüm mevcut: v${latest}`);
+    }
+    if (latest && status.download.state === "ready" && latest !== readyNotified) {
+      readyNotified = latest;
+      if (status.mode === "auto" && status.canInstall)
+        tell(`Güncelleme hazır: uygulama kapatılınca v${latest} kurulacak`);
+    }
+  }
+  async function refreshUpdate() {
+    try {
+      applyUpdate(await api("/api", { cmd: "update_status" }));
+    } catch {
+      // Update status is optional for the editor.
+    }
   }
   async function load(id: number, resetView = false) {
     const ticket = ++epoch;
@@ -511,6 +556,16 @@
     es.onopen = () => {
       offline = false;
     };
+    es.addEventListener("update", (ev) => {
+      try {
+        applyUpdate(
+          JSON.parse((ev as MessageEvent<string>).data) as UpdateStatus,
+        );
+      } catch {
+        // ignore malformed event
+      }
+    });
+    void refreshUpdate();
     const walk = setInterval(
       () => (stride = playing ? Math.sin(Date.now() / 205) * 0.58 : 0),
       45,
@@ -562,7 +617,14 @@
   >
   <div class="spacer"></div>
   {#if !mini}
-    <Projects active={m} {refresh} openReleases={releases} />
+    <Projects
+      active={m}
+      {refresh}
+      openReleases={releases}
+      {update}
+      {refreshUpdate}
+      {quitForUpdate}
+    />
     <Agents />
     <button
       class:on={comparing}

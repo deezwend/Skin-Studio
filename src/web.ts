@@ -1,4 +1,17 @@
-import { checkUpdates, credential, vault } from "./maintenance.ts";
+import {
+  UPDATE_INTERVAL,
+  ackUpdateResult,
+  checkUpdates,
+  credential,
+  downloadUpdate,
+  installOnQuit,
+  installUpdate,
+  setUpdateMode,
+  subscribeUpdates,
+  updateMode,
+  updateStatus,
+  vault,
+} from "./maintenance.ts";
 import { isThemeId } from "./themes.ts";
 import { name } from "./schema.ts";
 import pkg from "../package.json" with { type: "json" };
@@ -14,15 +27,45 @@ const port = Number(process.env.SKIN_PORT ?? 37164);
 let host: string, origin: string;
 const sseClients = new Set<ServerResponse>();
 let lastFingerprint = "";
-function broadcast(source: "ui" | "agent") {
-  const list = db.list();
-  const payload = `data: ${JSON.stringify({ source, projects: list, ts: Date.now() })}\n\n`;
+function writeEvents(payload: string) {
   for (const client of sseClients) {
     try {
       client.write(payload);
     } catch {
       sseClients.delete(client);
     }
+  }
+}
+function broadcast(source: "ui" | "agent") {
+  const list = db.list();
+  writeEvents(
+    `data: ${JSON.stringify({ source, projects: list, ts: Date.now() })}\n\n`,
+  );
+}
+subscribeUpdates((status) => {
+  writeEvents(`event: update\ndata: ${JSON.stringify(status)}\n\n`);
+});
+async function prepareAutoUpdate() {
+  const status = updateStatus();
+  if (status.mode !== "auto" || !status.release?.available) return;
+  if (status.download.state === "idle" || status.download.state === "error") {
+    try {
+      await downloadUpdate();
+    } catch (error) {
+      console.error(
+        "Otomatik güncelleme indirilemedi:",
+        error instanceof Error ? error.message : error,
+      );
+    }
+  }
+}
+async function backgroundUpdateCheck() {
+  if (updateMode() === "manual") return;
+  try {
+    await checkUpdates();
+    await prepareAutoUpdate();
+  } catch {
+    // Background checks stay quiet; manual checks report errors in the UI.
   }
 }
 const commands = z.discriminatedUnion("cmd", [
@@ -47,6 +90,21 @@ const commands = z.discriminatedUnion("cmd", [
   z.object({ cmd: z.literal("backup") }).strict(),
   z.object({ cmd: z.literal("restore"), file: z.string().max(120) }).strict(),
   z.object({ cmd: z.literal("updates") }).strict(),
+  z.object({ cmd: z.literal("update_status") }).strict(),
+  z
+    .object({
+      cmd: z.literal("update_mode"),
+      mode: z.enum(["manual", "notify", "auto"]),
+    })
+    .strict(),
+  z.object({ cmd: z.literal("update_download") }).strict(),
+  z
+    .object({
+      cmd: z.literal("update_install"),
+      restart: z.boolean().optional(),
+    })
+    .strict(),
+  z.object({ cmd: z.literal("update_ack") }).strict(),
   z.object({ cmd: z.literal("key"), forget: z.boolean().optional() }).strict(),
   z.object({ cmd: z.literal("agents") }).strict(),
   z
@@ -95,8 +153,24 @@ async function run(c: z.infer<typeof commands>) {
       return { file: db.snapshot("manual") };
     case "restore":
       return { count: db.restore(c.file) };
-    case "updates":
-      return checkUpdates();
+    case "updates": {
+      const info = await checkUpdates({ force: true });
+      if (info.available && updateMode() === "auto") void prepareAutoUpdate();
+      return info;
+    }
+    case "update_status":
+      return updateStatus();
+    case "update_mode":
+      setUpdateMode(c.mode);
+      if (c.mode === "auto") void prepareAutoUpdate();
+      return updateStatus();
+    case "update_download":
+      return await downloadUpdate();
+    case "update_install":
+      return installUpdate({ restart: c.restart !== false });
+    case "update_ack":
+      ackUpdateResult();
+      return updateStatus();
     case "key":
       if (c.forget) credential("forget");
       return { vault, saved: vault && Boolean(credential("status")) };
@@ -139,6 +213,13 @@ const watcher = setInterval(() => {
   }
 }, 250);
 watcher.unref();
+const updateStartup = setTimeout(() => void backgroundUpdateCheck(), 4000);
+updateStartup.unref();
+const updateTimer = setInterval(
+  () => void backgroundUpdateCheck(),
+  UPDATE_INTERVAL,
+);
+updateTimer.unref();
 const server = createServer(async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("X-Skin-Studio", pkg.version);
@@ -278,7 +359,17 @@ server.listen(port, "127.0.0.1", () => {
 if (process.env.SKIN_DESKTOP === "1") {
   process.stdin.resume();
   process.stdin.on("end", () => {
+    try {
+      installOnQuit();
+    } catch (error) {
+      console.error(
+        "Güncelleme kurulamadı:",
+        error instanceof Error ? error.message : error,
+      );
+    }
     clearInterval(watcher);
+    clearInterval(updateTimer);
+    clearTimeout(updateStartup);
     for (const client of sseClients) client.end();
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 400).unref();

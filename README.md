@@ -18,7 +18,7 @@ npm.cmd start
 
 ## Projeler ve yükseltme
 
-EXE, kaynak kod ve tüm kullanıcı bağlantıları varsayılan olarak `%USERPROFILE%\AppData\Local\Skin Studio\studio-data` klasörünü kullanır. Özel test profili için `SKIN_STUDIO_DATA` değişkenine ayrı bir mutlak yol ver. Bu durumda otomatik eski veri aktarımı devre dışı kalır.
+EXE, kaynak kod ve tüm kullanıcı bağlantıları varsayılan olarak `%USERPROFILE%\AppData\Local\Skin Studio\studio-data` klasörünü kullanır. Özel test profili için `SKIN_STUDIO_DATA` değişkenine ayrı bir mutlak yol ver. Bu durumda otomatik eski veri aktarımı ve otomatik güncelleme kurulumu devre dışı kalır.
 
 Güncelleme öncesinde açık stüdyoyu ve eski MCP süreçlerini kapat. Kurulu uygulama ilk çalıştırıldığında önceki kurulumun `studio-data` klasörünü yedekleyip içe aktarır. Kaynak sürüm ayrıca proje dizini ve `release/app` içindeki eski verileri ilk çalıştırmada bir defa taşır. Her kaynak için tüm projeler yeni kimliklerle eklenir. Aynı adlı kayıtlar, tasarım katmanları, geçmiş, kilitler ve orijinal dosyalar korunur. İçe ve dışa aktarılan dosyalar çakışırsa kopyaya yeni ad verilir. Aktarımdan sonra ajanları yeniden başlat ve proje kimliklerini `list_projects` ile yenile.
 
@@ -27,7 +27,7 @@ Başlıktaki klasör simgesi **Proje yönetimi** ekranını açar.
 - Projeyi yeniden adlandır, çoğalt veya arşivle. Silme işlemi yalnızca arşivde, onay ve yedekleme sonrasında yapılır.
 - **Geçmiş** bölümünde bir önizleme seçerek o adımı yeni projeye kopyala. Yeni düzenlemelerde son 100 geri alma adımı saklanır.
 - **Yedekler** bölümünden SQLite anlık görüntüsü al. Geri yüklemede yedekteki tüm projeler geçmişleriyle ayrı kopyalar olarak eklenir. Otomatik yedekler uygulama veya MCP çalışırken günlük alınır ve son 14 tanesi tutulur. Elle alınan, silme, aktarma ve yükseltme yedekleri ayrıca saklanır. Cihaz dışında da bir kopya bulundurmak için `backups`, `imports` ve `exports` klasörlerini kopyala.
-- **Uygulama** sekmesinde GitHub sürümlerini isteğe bağlı denetle. Uygun sürümü indirip aynı dizine kur. Yükleyici kayıtlara dokunmaz. Seçtiğin ajan bağlantılarını kurar.
+- **Uygulama** sekmesinde GitHub sürümlerini denetle. Varsayılan **Otomatik denetle ve kur** kipi açılışta ve 6 saatte bir denetler, yeni sürümü arka planda indirir ve uygulamayı kapatınca aynı dizine sessizce kurar. **Otomatik denetle** yalnızca bildirir; indirme ve kurulumu sen başlatırsın. **Elle denetle** yalnızca düğmeyle çalışır. İndirilen yükleyicinin boyutu ve SHA-256 özeti doğrulanır, `studio-data/updates` altında saklanır. Kurulum yalnızca masaüstü uygulamasında otomatiktir; tarayıcıdan açılan stüdyoda yükleyiciyi indirip kendin çalıştırırsın. Kurulum sonrası uygulama yeniden açılır ve ilk açılışta veriler yedeklenir. Yükleyici ajan kayıtlarına dokunmaz, seçtiğin bağlantıları korur.
 - Modeli sürükleyerek döndür, Shift ile kaydır, tekerlek ile yakınlaştır. MCP çizimleri ve katman değişiklikleri canlı izlenir. **MineSkin** ile yükleme isteğe bağlıdır. Kurulu masaüstü sürümünde anahtar Windows Kimlik Bilgileri Yöneticisi'nde tutulabilir.
 
 ## Ajan bağlantıları

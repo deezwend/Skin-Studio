@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$InstallDir)
+param([Parameter(Mandatory)][string]$InstallDir, [Parameter(Mandatory)][string]$Setup)
 $ErrorActionPreference='Stop'
 $exe=Join-Path $InstallDir 'Skin Studio.exe'
 if (!$env:SKIN_STUDIO_PROFILE -or !(Test-Path -LiteralPath $exe) -or ($InstallDir -ne (Split-Path -Parent $env:SKIN_STUDIO_DATA))) { throw "Expected isolated install" }
@@ -29,6 +29,16 @@ function Assert-StudioStopped($Server){
 $app=Start-StudioTest
 try{
  $first=Get-StudioServer $app.Id
+ $log="$InstallDir-busy.log"
+ $info=[Diagnostics.ProcessStartInfo]::new($Setup)
+ $info.UseShellExecute=$false
+ $info.CreateNoWindow=$true
+ foreach($arg in @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/PORTABLE=1',"/DIR=$InstallDir","/LOG=$log")){
+   $info.ArgumentList.Add($arg)
+ }
+ $installer=[Diagnostics.Process]::Start($info)
+ if(!$installer.WaitForExit(20000) -or $installer.ExitCode -ne 7){throw "Expected installer preflight rejection"}
+ if((Get-Content -LiteralPath $log -Raw) -match 'Starting the installation process'){throw "Installer modified a running app"}
  $second=Start-StudioTest
  try{if(!$second.WaitForExit(4000) -or $second.ExitCode -ne 0){throw "Second app did not exit"}}finally{if(!$second.HasExited){$second.StandardInput.Close()}}
  $node=Get-Process -Id $first.Id

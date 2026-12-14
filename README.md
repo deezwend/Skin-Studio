@@ -20,7 +20,9 @@ npm.cmd start
 
 EXE, kaynak kod ve tüm kullanıcı bağlantıları varsayılan olarak `%USERPROFILE%\AppData\Local\Skin Studio\studio-data` klasörünü kullanır. Özel test profili için `SKIN_STUDIO_DATA` değişkenine ayrı bir mutlak yol ver. Bu durumda otomatik eski veri aktarımı devre dışı kalır.
 
-Güncelleme öncesinde açık stüdyoyu ve eski MCP süreçlerini kapat. Kurulu uygulama ilk çalıştırıldığında önceki kurulumun `studio-data` klasörünü yedekleyip içe aktarır. Kaynak sürüm ayrıca proje dizini ve `release/app` içindeki eski verileri ilk çalıştırmada bir defa taşır. Her kaynak için tüm projeler yeni kimliklerle eklenir. Aynı adlı kayıtlar, tasarım katmanları, geçmiş, kilitler ve orijinal dosyalar korunur. İçe ve dışa aktarılan dosyalar çakışırsa kopyaya yeni ad verilir. Aktarımdan sonra ajanları yeniden başlat ve proje kimliklerini `list_projects` ile yenile.
+Güncellemeden önce çalışmanı kaydet ve Skin Studio penceresini kapat. Mevcut sürümü kaldırmadan yeni kurucuyu aynı klasörde çalıştır. 0.6.1 ve üzerindeki kurucular, SHA-256 değeri aynıysa açık MCP oturumlarının kullandığı `node.exe` dosyasını korur. Dosya değişmişse ve kullanımda ise ilgili ajanları kapatıp yeniden dene. Yeni MCP araçlarını kullanmak için güncellemeden sonra ajan bağlantısını yeniden başlat. Kurulum günlüğü `%TEMP%` klasöründe `Setup Log` adıyla bulunur.
+
+Kurulu uygulama ilk çalıştırıldığında önceki kurulumun `studio-data` klasörünü yedekleyip içe aktarır. Kaynak sürüm ayrıca proje dizini ve `release/app` içindeki eski verileri ilk çalıştırmada bir defa taşır. Her kaynak için tüm projeler yeni kimliklerle eklenir. Aynı adlı kayıtlar, tasarım katmanları, geçmiş, kilitler ve orijinal dosyalar korunur. İçe ve dışa aktarılan dosyalar çakışırsa kopyaya yeni ad verilir. Aktarımdan sonra ajanları yeniden başlat ve proje kimliklerini `list_projects` ile yenile.
 
 Başlıktaki klasör simgesi **Proje yönetimi** ekranını açar.
 

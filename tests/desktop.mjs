@@ -19,16 +19,37 @@ const run = (exe, args) =>
       SKIN_STUDIO_DATA: data,
     },
   });
-const install = () =>
-  run(resolve(`release/Skin-Studio-${pkg.version}-Setup.exe`), [
+const install = (version = pkg.version, tasks = "codex,antigravity") =>
+  run(resolve(`release/Skin-Studio-${version}-Setup.exe`), [
     "/VERYSILENT",
     "/SUPPRESSMSGBOXES",
     "/NORESTART",
     "/PORTABLE=1",
-    "/TASKS=codex,antigravity",
+    "/TASKS=" + tasks,
+    "/LOG=" + dir + ".log",
     "/DIR=" + dir,
   ]);
-install();
+// Optionally seed the isolated directory with a previous release.
+const previous = process.env.SKIN_TEST_PREVIOUS;
+if (previous) {
+  assert.match(previous, /^\d+\.\d+\.\d+$/);
+  install(previous);
+  const old = new Client({ name: "upgrade", version: previous });
+  try {
+    await old.connect(
+      new StdioClientTransport({
+        command: join(dir, "node.exe"),
+        args: [join(dir, "src/mcp.mjs")],
+        env: { SKIN_STUDIO_DATA: data },
+      }),
+    );
+    assert.equal(old.getServerVersion().version, previous);
+    install(pkg.version, "");
+    assert.equal((await old.listTools()).tools.length, 17);
+  } finally {
+    await old.close();
+  }
+} else install();
 assert.equal(existsSync(join(dir, "unins000.exe")), false);
 for (const f of [
   "Skin Studio.exe",
@@ -68,6 +89,7 @@ assert.equal(
 );
 assert.equal(cmd("remove", "cursor").state, "missing");
 assert.equal(cmd("remove", "codex").state, "missing");
+assert.equal(cmd("connect", "codex").state, "configured");
 assert.equal(cmd("remove", "antigravity").state, "missing");
 run(join(dir, "Skin Studio.exe"), ["--smoke-test"]);
 const client = new Client({ name: "desktop-test", version: "1" });
@@ -102,13 +124,15 @@ try {
     arguments: { id: 1, revision: 2 },
   });
   assert.equal(png.content[1].mimeType, "image/png");
+  // An agent may hold node.exe open for the entire editor session.
+  install(pkg.version, "");
+  assert.equal((await client.listTools()).tools.length, 17);
   console.log("Installer, WebView2, bundled MCP, layers and export OK");
 } finally {
   await client.close();
 }
 
-// Reinstall over an existing, non-empty project and preserve the registration.
-install();
+// The registration and project must survive without reselecting the task.
 assert.equal(cmd("test", "codex").version, pkg.version);
 const check = new Client({ name: "reinstall", version: pkg.version });
 try {
@@ -153,5 +177,6 @@ run("pwsh.exe", [
   "-File",
   resolve("tests/lifecycle.ps1"),
   dir,
+  resolve(`release/Skin-Studio-${pkg.version}-Setup.exe`),
 ]);
 console.log("Single instance, service restart and clean shutdown OK");

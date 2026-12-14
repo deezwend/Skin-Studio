@@ -112,6 +112,7 @@ impl Drop for Service {
 
 enum UserAction {
     Quit,
+    Show,
     Pin(bool),
     Mini(bool),
     Drag,
@@ -158,7 +159,7 @@ fn launch(smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
         .with_title("Skin Studio")
         .with_decorations(false)
         .with_undecorated_shadow(true)
-        .with_visible(!smoke)
+        .with_visible(false)
         .with_inner_size(LogicalSize::new(1240, 820))
         .with_min_inner_size(LogicalSize::new(360, 480))
         .build(&events)?;
@@ -174,6 +175,7 @@ fn launch(smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
     };
     let builder = WebViewBuilder::new_with_web_context(&mut context)
         .with_url(&url)
+        .with_background_color((17, 17, 24, 255))
         .with_navigation_handler(move |next| next.starts_with(&url))
         .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
         .with_devtools(false)
@@ -196,6 +198,9 @@ fn launch(smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
         .with_ipc_handler(move |req| match req.body().as_str() {
             "ready" if smoke => {
                 let _ = proxy.send_event(UserAction::Quit);
+            }
+            "win:show" if !smoke => {
+                let _ = proxy.send_event(UserAction::Show);
             }
             "pin:on" => {
                 let _ = proxy.send_event(UserAction::Pin(true));
@@ -234,14 +239,23 @@ fn launch(smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
         });
     let webview = builder.build(&window)?;
     let deadline = Instant::now() + Duration::from_secs(20);
+    let show_deadline = Instant::now() + Duration::from_millis(1800);
+    let mut shown = smoke;
     let mut service = Some(service);
     events.run(move |event, _, flow| {
         let _keep_alive = (&webview, &context);
         *flow = if smoke {
             ControlFlow::WaitUntil(deadline)
+        } else if !shown {
+            ControlFlow::WaitUntil(show_deadline)
         } else {
             ControlFlow::Wait
         };
+        if !shown && Instant::now() >= show_deadline {
+            shown = true;
+            window.set_visible(true);
+            window.set_focus();
+        }
         match event {
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
@@ -250,6 +264,13 @@ fn launch(smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
             | Event::UserEvent(UserAction::Quit) => {
                 drop(service.take());
                 *flow = ControlFlow::Exit;
+            }
+            Event::UserEvent(UserAction::Show) => {
+                if !shown {
+                    shown = true;
+                    window.set_visible(true);
+                    window.set_focus();
+                }
             }
             Event::WindowEvent {
                 event: WindowEvent::Resized(_),

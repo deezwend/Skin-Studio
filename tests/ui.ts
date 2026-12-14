@@ -69,23 +69,25 @@ try {
 
   await page.screenshot({ path: "test-output/studio-light.png" });
 
-  // Verify dark / light theme toggle
+  // Verify multi-theme picker
   const btn = (name: string) => page.getByRole("button", { name, exact: true });
   const rev = (v: number) =>
     page.locator("footer").getByText("Sürüm " + v).waitFor();
 
-  const initialTheme = await page.evaluate(
-    () => document.documentElement.dataset.theme,
+  await page.getByRole("button", { name: "Renk teması" }).click();
+  await page.getByRole("menuitemradio", { name: "Zümrüt" }).click();
+  assert.equal(
+    await page.evaluate(() => document.documentElement.dataset.theme),
+    "emerald",
   );
-  await page
-    .getByRole("button", {
-      name: initialTheme === "dark" ? "Aydınlık tema" : "Karanlık tema",
-    })
-    .click();
-  const nextTheme = await page.evaluate(
-    () => document.documentElement.dataset.theme,
+  await page.screenshot({ path: "test-output/studio-emerald.png" });
+
+  await page.getByRole("button", { name: "Renk teması" }).click();
+  await page.getByRole("menuitemradio", { name: "Gece Moru" }).click();
+  assert.equal(
+    await page.evaluate(() => document.documentElement.dataset.theme),
+    "dark",
   );
-  assert.notEqual(nextTheme, initialTheme);
   await page.screenshot({ path: "test-output/studio-dark.png" });
 
   // Verify web API rejects skin mutations (read-only enforcement)

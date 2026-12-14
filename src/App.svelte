@@ -26,12 +26,17 @@
     Pin,
     PinOff,
     PictureInPicture2,
-    Sun,
-    Moon,
+    Palette,
   } from "@lucide/svelte";
   import Sheets from "./Sheets.svelte";
   import Agents from "./Agents.svelte";
   import MineSkin from "./MineSkin.svelte";
+  import {
+    themes,
+    isThemeId,
+    isDarkTheme,
+    type ThemeId,
+  } from "./themes.ts";
   import { baseSheet, type Sheet } from "./design.ts";
   import {
     parts,
@@ -83,11 +88,13 @@
   let pinned = false,
     mini = false,
     maximized = false;
-  let theme: "light" | "dark" =
+  let theme: ThemeId =
     typeof document !== "undefined" &&
-    document.documentElement.dataset.theme === "dark"
-      ? "dark"
+    isThemeId(document.documentElement.dataset.theme)
+      ? document.documentElement.dataset.theme
       : "light";
+  let themeMenuOpen = false;
+  let themeWrap: HTMLDivElement | undefined;
 
   const hasDesktopIpc =
     typeof window !== "undefined" &&
@@ -120,6 +127,7 @@
       }
     | undefined;
 
+  $: dark = isDarkTheme(theme);
   $: displayPixels = comparing && prevPixels ? prevPixels : p;
   $: r = rect(m?.model ?? "classic", { part, face, layer });
   $: report = inspect(m?.model ?? "classic", p);
@@ -142,7 +150,7 @@
         panY,
       },
       flat,
-      theme === "dark",
+      dark,
     );
 
   function sendDesktop(cmd: string) {
@@ -151,10 +159,22 @@
     ).ipc?.postMessage?.(cmd);
   }
 
-  function toggleTheme() {
-    theme = theme === "dark" ? "light" : "dark";
-    document.documentElement.dataset.theme = theme;
-    localStorage.setItem("skin-theme", theme);
+  function setTheme(next: ThemeId) {
+    theme = next;
+    document.documentElement.dataset.theme = next;
+    localStorage.setItem("skin-theme", next);
+    themeMenuOpen = false;
+  }
+
+  function handleWindowClick(e: MouseEvent) {
+    if (
+      themeMenuOpen &&
+      themeWrap &&
+      e.target instanceof Node &&
+      !themeWrap.contains(e.target)
+    ) {
+      themeMenuOpen = false;
+    }
   }
 
   function togglePin() {
@@ -389,7 +409,10 @@
   }
 
   function key(e: KeyboardEvent) {
-    if (e.code === "Escape") full = false;
+    if (e.code === "Escape") {
+      full = false;
+      themeMenuOpen = false;
+    }
   }
 
   function changeZoom(d: number) {
@@ -409,6 +432,11 @@
     };
 
     sync();
+    if (hasDesktopIpc) {
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => sendDesktop("win:show")),
+      );
+    }
     const es = new EventSource("/api/events");
     es.onmessage = (ev) => {
       try {
@@ -440,7 +468,7 @@
   });
 </script>
 
-<svelte:window on:keydown={key} />
+<svelte:window on:keydown={key} on:click={handleWindowClick} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <header
@@ -498,12 +526,37 @@
     >
     <div class="divider"></div>
   {/if}
-  <button
-    title={theme === "dark" ? "Aydınlık tema" : "Karanlık tema"}
-    aria-label={theme === "dark" ? "Aydınlık tema" : "Karanlık tema"}
-    on:click={toggleTheme}
-    >{#if theme === "dark"}<Sun size={16} />{:else}<Moon size={16} />{/if}</button
-  >
+  <div class="theme-wrap" bind:this={themeWrap}>
+    <button
+      class:on={themeMenuOpen}
+      title="Renk teması"
+      aria-label="Renk teması"
+      aria-haspopup="menu"
+      aria-expanded={themeMenuOpen}
+      on:click={() => (themeMenuOpen = !themeMenuOpen)}
+      ><Palette size={16} /></button
+    >
+    {#if themeMenuOpen}
+      <div class="theme-menu" role="menu" aria-label="Renk temaları">
+        {#each themes as t}
+          <button
+            role="menuitemradio"
+            aria-checked={theme === t.id}
+            class="theme-opt"
+            class:active={theme === t.id}
+            on:click={() => setTheme(t.id)}
+          >
+            <span
+              class="theme-dot"
+              style:background={`linear-gradient(135deg, ${t.bg} 50%, ${t.accent} 50%)`}
+            ></span>
+            <span class="theme-name">{t.label}</span>
+            {#if theme === t.id}<Check size={13} />{/if}
+          </button>
+        {/each}
+      </div>
+    {/if}
+  </div>
   {#if hasDesktopIpc}
     <button
       class:on={pinned}
@@ -578,7 +631,7 @@
                     face: "front",
                     layer: "base",
                   }),
-                  dark: theme === "dark",
+                  dark,
                 }}
               ></canvas></span
             >{names[key]}</button
@@ -612,7 +665,7 @@
       <div class="detail">
         <canvas
           aria-label="Yüzey önizlemesi"
-          use:preview={{ p: displayPixels, r, grid: true, dark: theme === "dark" }}
+          use:preview={{ p: displayPixels, r, grid: true, dark }}
         ></canvas>
       </div>
       <div class="caption">{names[part]} · {sides[face]} <span>{r.w} × {r.h} px</span></div>

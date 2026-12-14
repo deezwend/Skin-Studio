@@ -6,6 +6,7 @@ import type { AddressInfo } from "node:net";
 import { resolve } from "node:path";
 import { once } from "node:events";
 import assert from "node:assert/strict";
+import pkg from "../package.json" with { type: "json" };
 mkdirSync("test-output", { recursive: true });
 const mockMineSkin = createServer((req, res) => {
   assert.equal(req.headers.authorization, undefined);
@@ -102,6 +103,14 @@ try {
 
   // Verify multi-theme picker
   const btn = (name: string) => page.getByRole("button", { name, exact: true });
+  await btn("Skin Studio hakkında").click();
+  const about = page.getByRole("region", { name: "Skin Studio hakkında" });
+  await about.getByText("v" + pkg.version, { exact: true }).waitFor();
+  await page.getByText("Ortak veri klasörü").waitFor();
+  await page
+    .locator("dialog[open]")
+    .screenshot({ path: "test-output/about.png" });
+  await page.keyboard.press("Escape");
   const rev = (v: number) =>
     page
       .locator("footer")
@@ -224,9 +233,9 @@ try {
   const uploadDialog = page.locator("dialog[open]");
   assert.equal(await uploadDialog.locator('input[type="password"]').count(), 0);
   assert.deepEqual(
-    await uploadDialog.locator("option").evaluateAll((items) =>
-      items.map((item) => item.getAttribute("value")),
-    ),
+    await uploadDialog
+      .locator("option")
+      .evaluateAll((items) => items.map((item) => item.getAttribute("value"))),
     ["unlisted", "public"],
   );
   await page
@@ -283,6 +292,15 @@ try {
   );
   // Verify responsive mobile layout
   await page.setViewportSize({ width: 390, height: 844 });
+  await btn("Proje yönetimi").click();
+  await btn("Hakkında").click();
+  await about.waitFor();
+  assert.ok(
+    await page
+      .locator("dialog[open]")
+      .evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth),
+  );
+  await btn("Yönetimi kapat").click();
   await page.screenshot({ path: "test-output/mobile.png", fullPage: true });
   assert.equal(
     await page.evaluate(() => document.documentElement.scrollWidth),

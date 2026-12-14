@@ -417,6 +417,11 @@ header button {
   height: 32px;
 }
 
+header button.brand {
+  width: auto;
+  padding-right: 6px;
+}
+
 header button.on {
   background: var(--tint);
   color: var(--accent);

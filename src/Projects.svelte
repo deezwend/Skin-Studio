@@ -5,6 +5,7 @@
     Copy,
     History,
     HardDrive,
+    ExternalLink,
     X,
     Save,
     RefreshCw,
@@ -12,11 +13,12 @@
     Trash2,
   } from "@lucide/svelte";
   import type { Meta } from "./skin.ts";
+  import Logo from "./Logo.svelte";
   export let active: Meta | undefined;
   export let refresh: (id?: number) => Promise<void>;
   export let openReleases: () => void;
   let dialog: HTMLDialogElement;
-  const tabs = ["Proje", "Geçmiş", "Arşiv", "Yedekler", "Uygulama"];
+  const tabs = ["Proje", "Geçmiş", "Arşiv", "Yedekler", "Hakkında"];
   let tab = 0,
     busy = false,
     message = "",
@@ -85,6 +87,10 @@
   function open() {
     dialog.showModal();
     show(active ? 0 : 2);
+  }
+  export function openAbout() {
+    dialog.showModal();
+    show(4);
   }
   function manage(item: Meta, action: string, position?: number) {
     if (
@@ -274,17 +280,35 @@
       </div>
     {/each}
   {:else if tab === 4}
-    <strong>Skin Studio v{info?.version ?? ""}</strong>
-    <p>Ortak veri klasörü<br />{info?.data ?? ""}</p>
+    <section aria-label="Skin Studio hakkında" class="about">
+      <div class="line">
+        <Logo size={44} />
+        <h2>Skin Studio</h2>
+        {#if info}<span class="version">v{info.version}</span>{/if}
+      </div>
+      <p>
+        Classic ve Slim modelleri için 64×64 Minecraft skinleri tasarla.
+        Katmanları düzenle, sonucu 3B önizlemede incele ve PNG olarak indir.
+      </p>
+    </section>
+    <p>
+      Projelerin bu bilgisayarda saklanır. MCP ile bağladığın ajanlar aynı
+      projeler üzerinde çalışır. MineSkin’e yükleme isteğe bağlıdır.
+    </p>
+    {#if info}
+      <div class="folder">
+        <HardDrive size={16} />
+        <div><strong>Ortak veri klasörü</strong><small>{info.data}</small></div>
+      </div>
+    {/if}
     <div class="line">
       <button class="action" disabled={busy} on:click={updates}
         ><RefreshCw size={14} />Güncellemeleri denetle</button
       >
-      {#if available}<button class="action primary" on:click={openReleases}
-          >Yayını aç</button
-        >{/if}
+      <button class="action" class:primary={available} on:click={openReleases}
+        ><ExternalLink size={14} />GitHub’da son sürüm</button
+      >
     </div>
-    <p>GitHub’daki güncel kararlı sürüm isteğin üzerine kontrol edilir.</p>
   {:else}<p>
       Aktif proje yok. Arşivden bir proje seçebilir veya ajanla yeni bir proje
       oluşturabilirsin.
@@ -355,6 +379,37 @@
     border: 1px solid var(--line-strong);
     padding: 8px 10px;
     border-radius: 8px;
+  }
+  .about {
+    background: linear-gradient(120deg, var(--tint), var(--surface-2));
+    padding: 18px;
+    border-radius: 12px;
+  }
+  .about h2 {
+    margin: 0 3px;
+    color: var(--text);
+    font-size: 22px;
+    letter-spacing: -0.7px;
+    text-transform: none;
+  }
+  .about p {
+    margin-bottom: 0;
+  }
+  .version {
+    background: var(--surface);
+    color: var(--accent);
+    padding: 4px 9px;
+    font-size: 12px;
+    font-weight: 700;
+    border-radius: 12px;
+  }
+  .folder {
+    display: grid;
+    grid-template-columns: 16px 1fr;
+    gap: 10px;
+    font-size: 12px;
+    margin: 18px 0;
+    user-select: text;
   }
   .tools {
     margin: 18px 0;

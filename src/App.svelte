@@ -29,6 +29,7 @@
     Palette,
   } from "@lucide/svelte";
   import Sheets from "./Sheets.svelte";
+  import Logo from "./Logo.svelte";
   import Projects from "./Projects.svelte";
   import Agents from "./Agents.svelte";
   import MineSkin from "./MineSkin.svelte";
@@ -287,6 +288,7 @@
     if (id) await load(id, true);
     await sync();
   }
+  let projectsPanel: Projects;
   function releases() {
     const url = "https://github.com/ysft1rt-art/Skin-Studio/releases/latest";
     if (hasDesktopIpc) sendDesktop("open:" + url);
@@ -533,22 +535,19 @@
   on:pointerdown={startWindowDrag}
   on:dblclick={handleTitleDblClick}
 >
-  <div class="brand">
-    <svg
-      width="22"
-      height="24"
-      viewBox="0 0 34 36"
-      fill="none"
-      aria-hidden="true"
-      ><path d="M17 0 33 9 17 18 1 9Z" fill="#a88aff" /><path
-        d="M1 11 16 19.5V36L1 27Z"
-        fill="#7649ed"
-      /><path d="M18 19.5 33 11V27L18 36Z" fill="#5030ba" /><path
-        d="M6 17 10 19V23L6 21ZM23 21 28 18V23L23 26Z"
-        fill="white"
-      /></svg
-    >{#if !mini}<span>Skin Studio</span>{/if}
-  </div>
+  {#if mini}
+    <div class="brand"><Logo /></div>
+  {:else}
+    <button
+      class="brand"
+      title="Skin Studio hakkında"
+      aria-haspopup="dialog"
+      aria-label="Skin Studio hakkında"
+      on:click={() => projectsPanel.openAbout()}
+    >
+      <Logo /><span>Skin Studio</span>
+    </button>
+  {/if}
   <div class="divider"></div>
   <label class="project"
     ><span class="project-name">{m?.name ?? "Proje yok"}</span>
@@ -562,7 +561,12 @@
   >
   <div class="spacer"></div>
   {#if !mini}
-    <Projects active={m} {refresh} openReleases={releases} />
+    <Projects
+      bind:this={projectsPanel}
+      active={m}
+      {refresh}
+      openReleases={releases}
+    />
     <Agents />
     <button
       class:on={comparing}

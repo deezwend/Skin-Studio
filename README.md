@@ -34,6 +34,8 @@ Ajan, editörle aynı proje dosyalarına yerel MCP sunucusu üzerinden erişir. 
 | Yedek oluştur veya yedekteki projeleri kopya olarak geri yükle | **Yedekler** |
 | Sürümü ve veri klasörünü gör, güncellemeleri denetle | **Hakkında** veya sol üstteki **Skin Studio** logosu |
 
+**Hakkında** sayfasında güncelleme kipini seçebilirsin. Varsayılan olarak masaüstü uygulaması açılışta ve altı saatte bir yeni sürümü denetler, indirir ve kapanışta sessizce kurar. Yalnızca bildirim almak için **Otomatik denetle**, kendin kontrol etmek için **Elle denetle** seçeneğini kullan. Tarayıcıda kurulumu kendin başlatman gerekir. Özel veri klasöründe otomatik kurulum kapalıdır.
+
 Uygulama veya MCP sunucusu çalışırken günlük yedek alınır. Son 14 otomatik yedek saklanır. Başka bir diske tam yedek almak için uygulamayı ve bağlı ajanları kapatıp **Hakkında** sayfasındaki veri klasörünü kopyala.
 
 ## Kaynak koddan çalıştırma

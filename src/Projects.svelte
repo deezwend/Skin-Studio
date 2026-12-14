@@ -9,22 +9,26 @@
     X,
     Save,
     RefreshCw,
+    Download,
     Undo2,
     Trash2,
   } from "@lucide/svelte";
   import type { Meta } from "./skin.ts";
   import Logo from "./Logo.svelte";
+  import type { UpdateMode, UpdateStatus } from "./maintenance.ts";
   export let active: Meta | undefined;
   export let refresh: (id?: number) => Promise<void>;
   export let openReleases: () => void;
+  export let update: UpdateStatus | undefined;
+  export let refreshUpdate: () => Promise<void>;
+  export let quitForUpdate: () => void;
   let dialog: HTMLDialogElement;
   const tabs = ["Proje", "Geçmiş", "Arşiv", "Yedekler", "Hakkında"];
   let tab = 0,
     busy = false,
     message = "",
     failed = false,
-    name = "",
-    available = false;
+    name = "";
   let selected: Meta | undefined;
   let info:
     | {
@@ -80,6 +84,7 @@
       name = active?.name ?? "";
       history = undefined;
       info = await api("library");
+      await refreshUpdate();
       if (i === 1 && selected)
         history = await api("timeline", { id: selected.id });
     });
@@ -135,18 +140,54 @@
   }
   function updates() {
     void run(async () => {
-      available = false;
       const res = await api("updates");
-      available = res.available;
-      message = available
+      await refreshUpdate();
+      message = res.available
         ? "Yeni sürüm mevcut · v" + res.latest
         : "Güncelsin. Son yayın v" + res.latest;
     });
   }
+  function setMode(mode: UpdateMode) {
+    void run(async () => {
+      await api("update_mode", { mode });
+      await refreshUpdate();
+      message =
+        mode === "auto"
+          ? "Otomatik güncelleme açık."
+          : mode === "notify"
+            ? "Güncellemeler otomatik denetlenecek."
+            : "Güncellemeler elle denetlenecek.";
+    });
+  }
+  function download() {
+    void run(async () => {
+      await api("update_download");
+      await refreshUpdate();
+      message = "Güncelleme indirildi.";
+    });
+  }
+  function install() {
+    void run(async () => {
+      await api("update_install", { restart: true });
+      await refreshUpdate();
+      message = "Güncelleme için yeniden başlatılıyor…";
+      quitForUpdate();
+    });
+  }
+  function mb(bytes: number) {
+    return (bytes / (1024 * 1024)).toFixed(2).replace(".", ",");
+  }
 </script>
 
-<button title="Proje yönetimi" aria-label="Proje yönetimi" on:click={open}
-  ><FolderOpen size={17} /></button
+<button
+  class="manage-btn"
+  title="Proje yönetimi"
+  aria-label="Proje yönetimi"
+  on:click={open}
+  ><FolderOpen size={17} />{#if update && (update.release?.available || update.download.state !== "idle")}<span
+      class="update-dot"
+      aria-hidden="true"
+    ></span>{/if}</button
 >
 <dialog bind:this={dialog} aria-label="Proje yönetimi">
   <div class="line title">
@@ -301,14 +342,118 @@
         <div><strong>Ortak veri klasörü</strong><small>{info.data}</small></div>
       </div>
     {/if}
-    <div class="line">
-      <button class="action" disabled={busy} on:click={updates}
-        ><RefreshCw size={14} />Güncellemeleri denetle</button
-      >
-      <button class="action" class:primary={available} on:click={openReleases}
-        ><ExternalLink size={14} />GitHub’da son sürüm</button
-      >
-    </div>
+    {#if update}
+      {@const dl = update.download}
+      {@const rel = update.release}
+      <div class="line mode-row">
+        <label for="update-mode">Güncellemeler</label>
+        <select
+          id="update-mode"
+          aria-label="Güncelleme denetimi"
+          value={update.mode}
+          disabled={busy}
+          on:change={(e) => setMode(e.currentTarget.value as UpdateMode)}
+        >
+          <option value="manual">Elle denetle</option>
+          <option value="notify">Otomatik denetle</option>
+          <option value="auto">Otomatik denetle ve kur</option>
+        </select>
+      </div>
+      <p class="hint">
+        {#if update.mode === "manual"}Güncellemeleri yalnızca aşağıdaki düğmeyle
+          denetlersin.{:else if update.mode === "notify"}Açılışta ve 6 saatte bir
+          denetlenir. Yeni sürümü indirip kurmak için onayın gerekir.{:else}Arka
+          planda indirir, uygulamayı kapatınca sessizce kurar.{#if !update.canInstall}
+            Kurulum yalnızca masaüstü uygulamasında otomatiktir.{/if}{/if}
+      </p>
+      {#if dl.state === "downloading"}
+        {@const total = dl.total || dl.received || 1}
+        {@const percent = Math.min(100, Math.round((dl.received / total) * 100))}
+        <div
+          class="progress"
+          role="progressbar"
+          aria-label="Güncelleme indiriliyor"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow={percent}
+        >
+          <span style:width={percent + "%"}></span>
+        </div>
+        <p>
+          Güncelleme indiriliyor… %{percent} ({mb(dl.received)} / {mb(total)} MB)
+        </p>
+      {:else if dl.state === "ready"}
+        <p>
+          Güncelleme indirildi · v{dl.version}.{#if update.mode === "auto" && update.canInstall}
+            Uygulamayı kapatınca kurulacak.{/if}
+        </p>
+        {#if !update.canInstall && dl.file}
+          <p class="hint">Yükleyici: {dl.file}</p>
+        {/if}
+      {:else if dl.state === "installing"}
+        <p>Kurulum başlatıldı…</p>
+      {:else if dl.state === "error"}
+        <p class="danger">Güncelleme indirilemedi: {dl.error}</p>
+      {:else if rel?.available}
+        <p>
+          Yeni sürüm mevcut · v{rel.latest}{#if !rel.asset}
+            · otomatik yükleyici bulunamadı{/if}
+        </p>
+      {:else if rel}
+        <p>Güncelsin · Son yayın v{rel.latest}</p>
+      {:else}
+        <p>Henüz güncelleme denetlenmedi.</p>
+      {/if}
+      {#if rel?.checkedAt}
+        <p class="hint">
+          Son denetim: {new Date(rel.checkedAt).toLocaleString("tr-TR")}
+        </p>
+      {/if}
+      <div class="line">
+        <button
+          class="action"
+          disabled={busy || dl.state === "downloading" || dl.state === "installing"}
+          on:click={updates}><RefreshCw size={14} />Güncellemeleri denetle</button
+        >
+        {#if rel?.available && rel.asset && (dl.state === "idle" || dl.state === "error")}
+          <button class="action primary" disabled={busy} on:click={download}
+            ><Download size={14} />İndir</button
+          >
+        {/if}
+        {#if dl.state === "ready"}
+          {#if update.canInstall}
+            <button class="action primary" disabled={busy} on:click={install}
+              ><Download size={14} />Kur ve yeniden başlat</button
+            >
+          {:else if rel?.available}
+            <button class="action primary" on:click={openReleases}
+              >Yayını aç</button
+            >
+          {/if}
+        {/if}
+        <button class="action" on:click={openReleases}><ExternalLink size={14} />GitHub’da son sürüm</button>
+        {#if rel?.available && !rel.asset}
+          <button class="action primary" on:click={openReleases}
+            >Yayını aç</button
+          >
+        {/if}
+      </div>
+      {#if rel?.available && rel.notes}
+        <details class="release-notes">
+          <summary>{rel.name || "v" + rel.latest} sürüm notları</summary>
+          <p>{rel.notes}</p>
+        </details>
+      {/if}
+      {#if update.lastResult}
+        <p class:danger={!update.lastResult.ok}>
+          {update.lastResult.ok
+            ? `Son güncelleme: v${update.lastResult.version} kuruldu.`
+            : `Son güncelleme kurulamadı: ${update.lastResult.error ?? ""}`}
+        </p>
+      {/if}
+    {:else}
+      <p>Güncelleme durumu okunuyor…</p>
+    {/if}
   {:else}<p>
       Aktif proje yok. Arşivden bir proje seçebilir veya ajanla yeni bir proje
       oluşturabilirsin.
@@ -439,5 +584,55 @@
   }
   img {
     image-rendering: pixelated;
+  }
+  .manage-btn {
+    position: relative;
+  }
+  .update-dot {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 2px var(--surface);
+  }
+  .mode-row select {
+    background: var(--surface-2);
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    padding: 7px 10px;
+  }
+  .hint {
+    margin: 6px 0 12px;
+  }
+  .progress {
+    height: 6px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    overflow: hidden;
+    margin: 12px 0 6px;
+  }
+  .progress span {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+    transition: width 0.2s;
+  }
+  .release-notes summary {
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text-soft);
+  }
+  .release-notes p {
+    white-space: pre-wrap;
+    max-height: 120px;
+    overflow: auto;
+    background: var(--surface-2);
+    border-radius: 8px;
+    padding: 8px 10px;
   }
 </style>

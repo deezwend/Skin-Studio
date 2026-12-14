@@ -1,5 +1,6 @@
 import { chromium } from "playwright-core";
 import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -32,6 +33,45 @@ const mockMineSkin = createServer((req, res) => {
 });
 await new Promise<void>((r) => mockMineSkin.listen(0, "127.0.0.1", r));
 const mockPort = (mockMineSkin.address() as AddressInfo).port;
+const updateBytes = Buffer.concat([Buffer.from("MZ"), Buffer.alloc(2048, 1)]);
+const updateDigest = createHash("sha256").update(updateBytes).digest("hex");
+let updateTag = "v" + pkg.version;
+let updatePort = 0;
+const mockUpdates = createServer((req, res) => {
+  if (req.url === "/releases/latest") {
+    const version = updateTag.replace(/^v/, "");
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(
+      JSON.stringify({
+        tag_name: updateTag,
+        name: "Test sürümü",
+        body: "Otomatik güncelleme denemesi",
+        published_at: "2026-12-15T00:00:00.000Z",
+        html_url: "https://github.com/ysft1rt-art/Skin-Studio/releases/latest",
+        assets: [
+          {
+            name: `Skin-Studio-${version}-Setup.exe`,
+            size: updateBytes.length,
+            browser_download_url: `http://127.0.0.1:${updatePort}/download/Skin-Studio-${version}-Setup.exe`,
+            digest: "sha256:" + updateDigest,
+          },
+        ],
+      }),
+    );
+    return;
+  }
+  if (req.url?.startsWith("/download/")) {
+    res.writeHead(200, {
+      "Content-Type": "application/octet-stream",
+      "Content-Length": updateBytes.length,
+    });
+    res.end(updateBytes);
+    return;
+  }
+  res.writeHead(404).end();
+});
+await new Promise<void>((r) => mockUpdates.listen(0, "127.0.0.1", r));
+updatePort = (mockUpdates.address() as AddressInfo).port;
 const env = {
   ...process.env,
   SKIN_STUDIO_DATA: mkdtempSync(resolve("test-output", "ui-")),
@@ -39,6 +79,7 @@ const env = {
   SKIN_DESKTOP: "1",
   SKIN_STUDIO_PROFILE: mkdtempSync(resolve("test-output/ui-profile-")),
   MINESKIN_API_BASE: `http://127.0.0.1:${mockPort}`,
+  SKIN_STUDIO_UPDATE_API: `http://127.0.0.1:${updatePort}/releases/latest`,
 };
 const server = spawn(process.execPath, ["src/web.ts"], {
   env,
@@ -282,6 +323,34 @@ try {
   await btn("Yedekler").click();
   await btn("Şimdi yedekle").click();
   await page.getByText("Yedek doğrulandı.").waitFor();
+  // Update modes, manual check, verified download and release notes.
+  await btn("Hakkında").click();
+  await page.getByLabel("Güncelleme denetimi").selectOption("manual");
+  await page.getByText("Güncellemeler elle denetlenecek.").waitFor();
+  updateTag = "v999.0.0";
+  await btn("Güncellemeleri denetle").click();
+  await page.getByText("Yeni sürüm mevcut · v999.0.0").first().waitFor();
+  await page.getByText("Test sürümü sürüm notları").waitFor();
+  await btn("İndir").click();
+  await page.getByText(/Güncelleme indirildi · v999\.0\.0/).waitFor();
+  await page.screenshot({ path: "test-output/updates.png" });
+  assert.equal(
+    await page.getByLabel("Güncelleme denetimi").inputValue(),
+    "manual",
+  );
+  // SSE pushes update state changes from the server without a reload.
+  await page.evaluate(() =>
+    fetch("/api", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cmd: "update_mode", mode: "notify" }),
+    }),
+  );
+  await page.waitForFunction(
+    () =>
+      (document.querySelector("#update-mode") as HTMLSelectElement | null)
+        ?.value === "notify",
+  );
   await btn("Yönetimi kapat").click();
   await page.reload();
   await rev(3);
@@ -312,4 +381,5 @@ try {
   await browser?.close();
   server.kill();
   mockMineSkin.close();
+  mockUpdates.close();
 }

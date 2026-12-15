@@ -28,7 +28,17 @@ import {
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
-export const agentIds = ["codex", "claude", "antigravity", "cursor"] as const;
+export const agentIds = [
+  "codex",
+  "claude",
+  "antigravity",
+  "cursor",
+  "pi",
+  "kimi",
+  "deepseek",
+  "gemini",
+  "opencode",
+] as const;
 export type Agent = (typeof agentIds)[number];
 export const actions = ["status", "connect", "test", "remove"] as const;
 export type Action = (typeof actions)[number];
@@ -49,6 +59,15 @@ const profile = process.env.SKIN_STUDIO_PROFILE;
 const home = profile ? resolve(profile) : homedir();
 const codexHome = (!profile && process.env.CODEX_HOME) || join(home, ".codex");
 const claudeDir = !profile && process.env.CLAUDE_CONFIG_DIR;
+const piDir =
+  (!profile && process.env.PI_CODING_AGENT_DIR) ||
+  join(home, ".pi", "agent");
+const kimiHome =
+  (!profile && process.env.KIMI_CODE_HOME) || join(home, ".kimi-code");
+const dshHome = (!profile && process.env.DSH_HOME) || join(home, ".dsh");
+const opencodeFile =
+  (!profile && process.env.OPENCODE_CONFIG) ||
+  join(home, ".config", "opencode", "opencode.json");
 const clients = {
   codex: {
     label: "Codex",
@@ -76,7 +95,66 @@ const clients = {
     folder: join(home, ".cursor"),
     bin: "cursor",
   },
+  pi: {
+    label: "Pi",
+    file: join(piDir, "mcp.json"),
+    folder: piDir,
+    bin: "pi",
+  },
+  kimi: {
+    label: "Kimi Code",
+    file: join(kimiHome, "mcp.json"),
+    folder: kimiHome,
+    bin: "kimi",
+  },
+  deepseek: {
+    label: "DeepSeek Harness",
+    file: join(dshHome, "cordis.patch.yml"),
+    folder: dshHome,
+    bin: "dsh",
+  },
+  gemini: {
+    label: "Gemini CLI",
+    file: join(home, ".gemini", "settings.json"),
+    folder: join(home, ".gemini"),
+    bin: "gemini",
+  },
+  opencode: {
+    label: "OpenCode",
+    file: opencodeFile,
+    folder: dirname(opencodeFile),
+    bin: "opencode",
+  },
 };
+const sectionOf = (agent: Agent) =>
+  agent === "codex"
+    ? "mcp_servers"
+    : agent === "opencode"
+      ? "mcp"
+      : "mcpServers";
+const yamlString = (value: string) => JSON.stringify(value);
+function deepseekBlock() {
+  const lines = [
+    "# Skin Studio MCP begin",
+    "- insert:",
+    "    - id: mcp-skin-studio",
+    "      name: '@deepseek-ai/dsh-mcp-client'",
+    "      config:",
+    "        serverName: skin-studio",
+    "        transport: stdio",
+    "        command: " + yamlString(executable),
+    "        args:",
+    "          - " + yamlString(script),
+  ];
+  if (custom) {
+    lines.push("        env:");
+    lines.push(
+      "          SKIN_STUDIO_DATA: " + yamlString(portable(data)),
+    );
+  }
+  lines.push("# Skin Studio MCP end");
+  return lines.join("\n");
+}
 const block = [
   "# Skin Studio MCP begin",
   "[mcp_servers.skin-studio]",
@@ -108,6 +186,7 @@ function obj(n: JsonNode | undefined) {
   if (new Set(names).size !== names.length) reject();
 }
 function parse(source: string, agent: Agent) {
+  if (agent === "deepseek") return {};
   if (agent === "codex") {
     const parsed = toml(source);
     const list = parsed.mcp_servers;
@@ -125,7 +204,7 @@ function parse(source: string, agent: Agent) {
   });
   if (errors.length || !tree) reject();
   obj(tree);
-  const section = findNodeAtLocation(tree, ["mcpServers"]);
+  const section = findNodeAtLocation(tree, [sectionOf(agent)]);
   if (section) {
     obj(section);
     const entry = findNodeAtLocation(section, [server]);
@@ -134,7 +213,15 @@ function parse(source: string, agent: Agent) {
   return getNodeValue(tree) as Record<string, unknown>;
 }
 function expected(agent: Agent) {
-  return agent === "claude" ? { type: "stdio", ...command } : command;
+  if (agent === "claude") return { type: "stdio", ...command };
+  if (agent === "opencode")
+    return {
+      type: "local",
+      command: [executable, script],
+      ...(custom ? { environment: { SKIN_STUDIO_DATA: portable(data) } } : {}),
+      enabled: true,
+    };
+  return command;
 }
 function read(file: string) {
   try {
@@ -142,7 +229,10 @@ function read(file: string) {
     if (info.isSymbolicLink() || !info.isFile() || info.nlink !== 1)
       throw new ConfigError("Bağlantılı ayar dosyası otomatik düzenlenemiyor.");
     const raw = readFileSync(file, "utf8");
-    if (raw.includes("\uFFFD") || (!raw.trim() && !file.endsWith(".toml")))
+    if (
+      raw.includes("\uFFFD") ||
+      (!raw.trim() && !file.endsWith(".toml") && !file.endsWith(".yml"))
+    )
       reject();
     return raw;
   } catch (e) {
@@ -152,8 +242,36 @@ function read(file: string) {
 }
 function inspect(agent: Agent, raw: string | null) {
   const source = raw?.replace(/^\uFEFF/, "") ?? (agent === "codex" ? "" : "{}");
+  if (agent === "deepseek") {
+    const tag = deepseekBlock().replaceAll(
+      "\n",
+      source.includes("\r\n") ? "\r\n" : "\n",
+    );
+    const at = source.indexOf("# Skin Studio MCP begin");
+    const foreign = (text: string) =>
+      /serverName:\s*["']?skin-studio\b/.test(text) ||
+      /id:\s*["']?mcp-skin-studio\b/.test(text);
+    const rest =
+      at === -1 ? source : source.slice(0, at) + source.slice(at + tag.length);
+    const state =
+      at === -1
+        ? foreign(rest)
+          ? "conflict"
+          : "missing"
+        : source.slice(at, at + tag.length) === tag &&
+            source.indexOf("# Skin Studio MCP begin", at + 1) === -1 &&
+            !foreign(rest)
+          ? "configured"
+          : "conflict";
+    return {
+      source,
+      config: {} as Record<string, unknown>,
+      section: "",
+      state,
+    } as const;
+  }
   const config = parse(source, agent);
-  const section = agent === "codex" ? "mcp_servers" : "mcpServers";
+  const section = sectionOf(agent);
   const group = config[section] as Record<string, unknown> | undefined;
   const value = group?.[server];
   const state =
@@ -173,6 +291,23 @@ function edit(agent: Agent, raw: string | null, remove: boolean) {
   if ((state === "missing") === remove) return raw;
   const eol = source.includes("\r\n") ? "\r\n" : "\n";
   let output: string;
+  if (agent === "deepseek") {
+    const tag = deepseekBlock().replaceAll("\n", eol);
+    if (remove) {
+      const at = source.indexOf(tag);
+      if (at === -1 || source.lastIndexOf(tag) !== at)
+        throw new ConfigError(
+          "DeepSeek Harness kaydı elle değiştirilmiş. Otomatik kaldırılmadı.",
+        );
+      const end = at + tag.length;
+      output = source.slice(0, at) + source.slice(end).replace(/^\r?\n/, "");
+    } else
+      output =
+        source + (source && !source.endsWith("\n") ? eol : "") + tag + eol;
+    const after = inspect(agent, output);
+    if (after.state !== (remove ? "missing" : "configured")) reject();
+    return (raw?.startsWith("\uFEFF") ? "\uFEFF" : "") + output;
+  }
   if (agent === "codex") {
     const tag = block.replaceAll("\n", eol);
     if (remove) {

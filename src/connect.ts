@@ -15,7 +15,7 @@ if (
   targets.some((a) => !agentIds.includes(a))
 ) {
   console.error(
-    "connect | status | test | remove   codex | claude | antigravity | cursor",
+    "connect | status | test | remove   " + agentIds.join(" | "),
   );
   process.exitCode = 2;
 } else {

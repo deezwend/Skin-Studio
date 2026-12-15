@@ -108,7 +108,7 @@ try {
   });
   await welcome.waitFor();
   const logos = welcome.locator(".mark img");
-  assert.equal(await logos.count(), 4);
+  assert.equal(await logos.count(), 9);
   await logos.evaluateAll((images) =>
     Promise.all(images.map((image) => (image as HTMLImageElement).decode())),
   );

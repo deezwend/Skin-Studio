@@ -18,10 +18,28 @@ if (process.argv.length > 2) {
     "\nargs = " +
     JSON.stringify([script]) +
     "\n";
+  const opencode =
+    JSON.stringify(
+      {
+        mcp: {
+          "skin-studio": {
+            type: "local",
+            command: [command, script],
+            enabled: true,
+          },
+        },
+      },
+      null,
+      2,
+    ) + "\n";
   for (const [file, body] of [
     [".mcp.json", json],
     [".agents/mcp_config.json", json],
     [".codex/config.toml", toml],
+    [".pi/mcp.json", json],
+    [".kimi-code/mcp.json", json],
+    [".gemini/settings.json", json],
+    ["opencode.json", opencode],
   ]) {
     const path = join(root, file);
     if (existsSync(path)) {

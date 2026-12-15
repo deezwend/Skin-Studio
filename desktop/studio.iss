@@ -34,6 +34,11 @@ Name: codex; Description: "Codex"; GroupDescription: "AI ajanlarına bağlan (bu
 Name: claude; Description: "Claude Code"; GroupDescription: "AI ajanlarına bağlan (bu kullanıcı, tüm projeler)"; Flags: unchecked
 Name: antigravity; Description: "Antigravity"; GroupDescription: "AI ajanlarına bağlan (bu kullanıcı, tüm projeler)"; Flags: unchecked
 Name: cursor; Description: "Cursor"; GroupDescription: "AI ajanlarına bağlan (bu kullanıcı, tüm projeler)"; Flags: unchecked
+Name: pi; Description: "Pi"; GroupDescription: "AI ajanlarına bağlan (bu kullanıcı, tüm projeler)"; Flags: unchecked
+Name: kimi; Description: "Kimi Code"; GroupDescription: "AI ajanlarına bağlan (bu kullanıcı, tüm projeler)"; Flags: unchecked
+Name: deepseek; Description: "DeepSeek Harness"; GroupDescription: "AI ajanlarına bağlan (bu kullanıcı, tüm projeler)"; Flags: unchecked
+Name: gemini; Description: "Gemini CLI"; GroupDescription: "AI ajanlarına bağlan (bu kullanıcı, tüm projeler)"; Flags: unchecked
+Name: opencode; Description: "OpenCode"; GroupDescription: "AI ajanlarına bağlan (bu kullanıcı, tüm projeler)"; Flags: unchecked
 Name: desktopicon; GroupDescription: "Kısayollar"; Description: "Masaüstü kısayolu oluştur"; Flags: unchecked
 
 [Files]
@@ -50,7 +55,7 @@ Name: "{group}\Skin Studio"; Filename: "{app}\Skin Studio.exe"; Check: not Porta
 Name: "{userdesktop}\Skin Studio"; Filename: "{app}\Skin Studio.exe"; Tasks: desktopicon; Check: not PortableMode
 
 [UninstallRun]
-Filename: "{app}\node.exe"; Parameters: """{app}\src\connect.mjs"" remove codex claude antigravity cursor"; Flags: runhidden waituntilterminated skipifdoesntexist; RunOnceId: "SkinStudioMCP"
+Filename: "{app}\node.exe"; Parameters: """{app}\src\connect.mjs"" remove codex claude antigravity cursor pi kimi deepseek gemini opencode"; Flags: runhidden waituntilterminated skipifdoesntexist; RunOnceId: "SkinStudioMCP"
 
 [Run]
 Filename: "{app}\Skin Studio.exe"; Description: "Skin Studio"; Flags: nowait postinstall skipifsilent
@@ -79,6 +84,11 @@ begin
    ConnectAgent('claude');
    ConnectAgent('antigravity');
    ConnectAgent('cursor');
+   ConnectAgent('pi');
+   ConnectAgent('kimi');
+   ConnectAgent('deepseek');
+   ConnectAgent('gemini');
+   ConnectAgent('opencode');
  end;
 end;
 

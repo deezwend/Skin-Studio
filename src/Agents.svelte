@@ -23,7 +23,17 @@
     version = "",
     script = "";
   let docs: Agent | undefined;
-  const marks = { codex: ">_", claude: "✳", antigravity: "A", cursor: "C" };
+  const marks = {
+    codex: ">_",
+    claude: "✳",
+    antigravity: "A",
+    cursor: "C",
+    pi: "π",
+    kimi: "K",
+    deepseek: "D",
+    gemini: "G",
+    opencode: "O",
+  };
   const guide = {
     codex:
       "Codex uygulamasını açıp oturum aç. Ayarlardan MCP sunucularını kontrol et.",
@@ -32,12 +42,23 @@
     antigravity:
       "Antigravity'yi aç. Customizations -> Installed -> MCP Servers bölümüne bak.",
     cursor: "Cursor'ı aç. Cursor Settings içinde MCP sunucularını kontrol et.",
+    pi: "Pi'yi kurup terminalde çalıştır. /mcp ile sunucu durumunu kontrol et.",
+    kimi: "Kimi Code'u açıp oturum aç. TUI içinde /mcp ile sunucuları kontrol et.",
+    deepseek:
+      "DeepSeek Harness'ı kur. dsh --profile web --dump-config çıktısında mcp-skin-studio kaydını kontrol et.",
+    gemini: "Gemini CLI'ı kurup aç. /mcp ile sunucuları kontrol et.",
+    opencode: "OpenCode'u aç. Ayarlardaki MCP bölümünden sunucuyu kontrol et.",
   };
   const urls = {
     codex: "https://developers.openai.com/codex/",
     claude: "https://code.claude.com/docs/en/overview",
     antigravity: "https://antigravity.google/",
     cursor: "https://cursor.com/downloads",
+    pi: "https://pi.dev/docs",
+    kimi: "https://www.kimi.com/code/docs/en/kimi-code-cli/",
+    deepseek: "https://github.com/deepseek-ai/deepseek-harness",
+    gemini: "https://github.com/google-gemini/gemini-cli",
+    opencode: "https://opencode.ai/docs/mcp-servers/",
   };
   async function api(request: object) {
     const r = await fetch("/api", {

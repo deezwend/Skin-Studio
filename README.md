@@ -32,7 +32,7 @@ Başlıktaki klasör simgesi **Proje yönetimi** ekranını açar.
 
 ## Ajan bağlantıları
 
-Uygulamada **Ajanlar → Bağla** kullanıcı düzeyinde Codex, Claude Code, Antigravity veya Cursor ayarını ekler. Kurulum sihirbazında istemciler başlangıçta seçili değildir. **Test et** yerel MCP oturumu açıp araç listesini ve proje okumasını doğrular. İstemcinin kendisini ayrıca yeniden başlatmak ve gerekiyorsa erişimi onaylamak gerekir.
+Uygulamada **Ajanlar → Bağla** kullanıcı düzeyinde Codex, Claude Code, Antigravity, Cursor, Pi, Kimi Code, DeepSeek Harness, Gemini CLI veya OpenCode ayarını ekler. Kurulum sihirbazında istemciler başlangıçta seçili değildir. **Test et** yerel MCP oturumu açıp araç listesini ve proje okumasını doğrular. İstemcinin kendisini ayrıca yeniden başlatmak ve gerekiyorsa erişimi onaylamak gerekir.
 
 **Talimatı kopyala** düğmesi, seçilen ajan için kurulum ve veri klasörüne uygun bir PowerShell komutu verir. Stüdyo penceresi açılmadan da [ajan bağlantı rehberi](CONNECT.md) kullanılabilir. Geliştirme dizininde örnek komut `node src/connect.ts connect antigravity`. Aşağıdaki eski yerel yöntem sadece bu projeye bağlanmak isteyenler içindir.
 
@@ -45,6 +45,12 @@ Uygulamada **Ajanlar → Bağla** kullanıcı düzeyinde Codex, Claude Code, Ant
 | Codex | `.codex/config.toml` | `codex mcp get skin-studio` |
 | Claude Code | `.mcp.json` | `claude mcp get skin-studio` |
 | Antigravity | `.agents/mcp_config.json` | Proje içindeki `/mcp` görünümü |
+| Pi | `.pi/mcp.json` | `/mcp` veya `pi mcp list` |
+| Kimi Code | `.kimi-code/mcp.json` | Proje içindeki `/mcp` görünümü |
+| Gemini CLI | `.gemini/settings.json` | `/mcp` görünümü |
+| OpenCode | `opencode.json` | OpenCode MCP ayarları |
+
+DeepSeek Harness proje düzeyi yerine kullanıcı düzeyindeki `$DSH_HOME/cordis.patch.yml` dosyasını kullanır.
 
 İstemciyi bu proje klasöründe yeni oturumla aç. İlk kullanımda istemci güven veya sunucu onayı isteyebilir. MCP süreci doğrudan `node src/mcp.ts` üzerinden stdio ile başlatılır. Web editörünün açık olması gerekmez.
 

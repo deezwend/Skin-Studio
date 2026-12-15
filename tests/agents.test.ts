@@ -26,6 +26,17 @@ const paths = {
   claude: ".claude.json",
   antigravity: ".gemini/config/mcp_config.json",
   cursor: ".cursor/mcp.json",
+  pi: ".pi/agent/mcp.json",
+  kimi: ".kimi-code/mcp.json",
+  deepseek: ".dsh/cordis.patch.yml",
+  gemini: ".gemini/settings.json",
+  opencode: ".config/opencode/opencode.json",
+};
+const yamlSeed =
+  "# DSH home-level MCP overrides.\n- insert:\n    - id: other\n      name: other-plugin\n";
+const opencodeOther = {
+  mcp: { existing: { type: "local", command: ["other.exe", "--test"], enabled: true } },
+  nested: { theme: "dark", user: "PRIVATE_TEST_VALUE" },
 };
 const foreign = { command: "other.exe", args: ["--test"] };
 const other = {
@@ -38,6 +49,11 @@ const seed = {
   claude: JSON.stringify(other),
   antigravity: JSON.stringify(other),
   cursor: "\uFEFF// Header\n" + JSON.stringify(other),
+  pi: JSON.stringify(other),
+  kimi: JSON.stringify(other),
+  deepseek: yamlSeed,
+  gemini: "\uFEFF// Header\n" + JSON.stringify(other),
+  opencode: JSON.stringify(opencodeOther),
 };
 for (const agent of agentIds) {
   const file = join(dir, paths[agent]);
@@ -51,17 +67,39 @@ for (const agent of agentIds) {
       assert.equal(added.ok, true);
       const first = readFileSync(file, "utf8");
       assert.equal(status(agent).state, "configured");
-      const doc =
-        agent === "codex"
-          ? readToml(first)
-          : readJson(first.replace(/^\uFEFF/, ""));
-      const servers = agent === "codex" ? doc.mcp_servers : doc.mcpServers;
-      assert.equal(servers.existing.command, foreign.command);
-      assert.match(servers["skin-studio"].args[0], /src\/mcp.ts$/);
-      assert.equal(
-        servers["skin-studio"].env.SKIN_STUDIO_DATA,
-        process.env.SKIN_STUDIO_DATA!.replaceAll("\\", "/"),
-      );
+      if (agent === "deepseek") {
+        assert.ok(first.startsWith(yamlSeed));
+        assert.match(first, /# Skin Studio MCP begin/);
+        assert.match(first, /serverName: skin-studio/);
+        assert.match(first, /@deepseek-ai\/dsh-mcp-client/);
+        assert.ok(
+          first.includes(
+            JSON.stringify(process.env.SKIN_STUDIO_DATA!.replaceAll("\\", "/")),
+          ),
+        );
+        assert.ok(first.includes(JSON.stringify(process.cwd().replaceAll("\\", "/") + "/src/mcp.ts")));
+      } else if (agent === "opencode") {
+        const doc = readJson(first.replace(/^\uFEFF/, ""));
+        assert.deepEqual(doc.mcp.existing, opencodeOther.mcp.existing);
+        assert.equal(doc.mcp["skin-studio"].type, "local");
+        assert.match(doc.mcp["skin-studio"].command[1], /src\/mcp.ts$/);
+        assert.equal(
+          doc.mcp["skin-studio"].environment.SKIN_STUDIO_DATA,
+          process.env.SKIN_STUDIO_DATA!.replaceAll("\\", "/"),
+        );
+      } else {
+        const doc =
+          agent === "codex"
+            ? readToml(first)
+            : readJson(first.replace(/^\uFEFF/, ""));
+        const servers = agent === "codex" ? doc.mcp_servers : doc.mcpServers;
+        assert.equal(servers.existing.command, foreign.command);
+        assert.match(servers["skin-studio"].args[0], /src\/mcp.ts$/);
+        assert.equal(
+          servers["skin-studio"].env.SKIN_STUDIO_DATA,
+          process.env.SKIN_STUDIO_DATA!.replaceAll("\\", "/"),
+        );
+      }
       assert.ok(status(agent).prompt.includes("Şehir '' Ajan"));
       assert.ok(!JSON.stringify(overview()).includes("PRIVATE_TEST_VALUE"));
       assert.equal((await manage(agent, "test")).ok, true);
@@ -71,21 +109,34 @@ for (const agent of agentIds) {
       assert.equal(status(agent).state, "missing");
       const final = readFileSync(file, "utf8");
       if (agent === "codex") assert.equal(final, seed.codex);
+      else if (agent === "deepseek") assert.equal(final, yamlSeed);
+      else if (agent === "opencode")
+        assert.deepEqual(readJson(final.replace(/^\uFEFF/, "")), opencodeOther);
       else assert.deepEqual(readJson(final.replace(/^\uFEFF/, "")), other);
-      if (agent === "cursor") assert.ok(final.startsWith("\uFEFF// Header"));
+      if (agent === "cursor" || agent === "gemini")
+        assert.ok(final.startsWith("\uFEFF// Header"));
       assert.ok(!existsSync(file + ".skin-studio.lock"));
     },
   );
   test(
     agent + " does not replace malformed or conflicting settings",
     async () => {
-      for (const invalid of [
-        agent === "codex"
-          ? '[mcp_servers.skin-studio]\ncommand="other"'
-          : '{"mcpServers":{"skin-studio":{"command":"other"}}}',
-        "{broken-PRIVATE_TEST_VALUE",
-        agent === "codex" ? "[a]\n[a]" : '{"mcpServers":{},"mcpServers":{}}',
-      ]) {
+      const section = agent === "opencode" ? "mcp" : "mcpServers";
+      const invalidList =
+        agent === "deepseek"
+          ? [
+              "# PRIVATE_TEST_VALUE\n- insert:\n    - id: mcp-skin-studio\n      name: other\n      config:\n        serverName: skin-studio\n",
+            ]
+          : [
+              agent === "codex"
+                ? '[mcp_servers.skin-studio]\ncommand="other"'
+                : `{"${section}":{"skin-studio":{"command":"other"}}}`,
+              "{broken-PRIVATE_TEST_VALUE",
+              agent === "codex"
+                ? "[a]\n[a]"
+                : `{"${section}":{},"${section}":{}}`,
+            ];
+      for (const invalid of invalidList) {
         writeFileSync(file, invalid);
         for (const action of ["test", "remove", "connect"] as const) {
           const result = await manage(agent, action);

@@ -29,11 +29,24 @@ const install = (version = pkg.version, tasks = "") =>
     "/LOG=" + dir + ".log",
     "/DIR=" + dir,
   ]);
+const cmd = (...args) =>
+  JSON.parse(
+    run(join(dir, "node.exe"), [
+      join(dir, "src/connect.mjs"),
+      ...args,
+    ]).toString(),
+  );
 // Optionally seed the isolated directory with a previous release.
 const previous = process.env.SKIN_TEST_PREVIOUS;
 if (previous) {
   assert.match(previous, /^\d+\.\d+\.\d+$/);
   install(previous, "codex,antigravity");
+  // Since 0.6.2 agent selection happens at first launch.
+  for (const agent of ["codex", "antigravity"]) {
+    if (cmd("status", agent).state === "missing")
+      assert.equal(cmd("connect", agent).state, "configured");
+    assert.equal(cmd("status", agent).state, "configured");
+  }
   const old = new Client({ name: "upgrade", version: previous });
   try {
     await old.connect(
@@ -67,13 +80,6 @@ for (const f of [
     readFileSync(join("release/app", f)),
   );
 }
-const cmd = (...args) =>
-  JSON.parse(
-    run(join(dir, "node.exe"), [
-      join(dir, "src/connect.mjs"),
-      ...args,
-    ]).toString(),
-  );
 if (!previous) {
   for (const agent of ["codex", "antigravity", "claude", "cursor"])
     assert.equal(cmd("status", agent).state, "missing");
